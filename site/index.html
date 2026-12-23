@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';font-src 'self' data:;img-src 'self' data:;connect-src 'self';manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<title>Global Edge</title>
+<meta name="description" content="What is strongest and weakest across currencies, indices, commodities and crypto, and why.">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f141c" media="(prefers-color-scheme: dark)">
+<!--PWA--><link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png"><!--/PWA-->
+<style>
+@font-face{font-family:GE;src:url(font.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;
+  --bg:#f3f5f8;--surface:#fdfdfe;--sunk:#e9edf2;--ink:#17202e;--muted:#515c6c;--line:#d8dee7;
+  --buy:#1f6fd0;--sell:#c2471f;--buy-ink:#155aad;--sell-ink:#a63a15;--accent:#0c716b;--warn:#7d5800;--warn-bg:#fdf0cd;
+  --shadow:0 8px 28px rgb(23 32 46/.16);--ease:cubic-bezier(.22,1,.36,1)}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f141c;--surface:#171e29;--sunk:#202938;--ink:#e6eaf1;--muted:#a0abbb;--line:#2c3748;
+  --buy:#4a93e6;--sell:#d9704a;--buy-ink:#86bbf5;--sell-ink:#f29b7a;--accent:#4cc3b8;--warn:#f0c35a;--warn-bg:#3a2e0e;
+  --shadow:0 8px 28px rgb(0 0 0/.55)}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 GE,system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+a{color:var(--accent);text-underline-offset:2px}
+h1,h2,h3{margin:0;line-height:1.2;text-wrap:balance}
+h1{font-size:1.35rem;font-weight:750;letter-spacing:-.01em}
+h2{font-size:1rem;font-weight:700}
+h3{font-size:.9rem;font-weight:650}
+p{margin:.4em 0;max-width:70ch}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,input[type=text],input[type=search],input[type=number],.btn{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:0 12px}
+button,.btn{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;transition:transform .12s var(--ease),background-color .15s}
+button:hover,.btn:hover{background:var(--sunk)}
+button:active,.btn:active,.row:active{transform:scale(.98)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.muted{color:var(--muted)}
+.small{font-size:.8rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+header{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 4px}
+header b{font-size:1.1rem;font-weight:800;letter-spacing:-.02em}
+header .when{margin-left:auto;color:var(--muted);font-size:.8rem;text-align:right}
+.banner{margin:4px 12px;padding:7px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn);border:2px solid var(--warn);font-weight:650;font-size:.85rem}
+.banner.sample{background:repeating-linear-gradient(135deg,var(--warn-bg) 0 14px,transparent 14px 18px)}
+main{padding:4px 12px 24px;outline:none;max-width:1240px;margin:0 auto}
+main:focus-visible{outline:none}
+main>.screen{animation:in .28s var(--ease)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+nav#tabs{position:fixed;inset:auto 0 0 0;display:flex;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav#tabs a{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted);text-decoration:none;font-size:.72rem;font-weight:600;border-top:3px solid transparent}
+nav#tabs a[aria-current]{color:var(--ink);border-top-color:var(--accent)}
+nav#tabs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.stack{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:10px 0 4px}
+.head a{font-size:.8rem;display:inline-flex;align-items:center;justify-content:flex-end;min-width:44px;min-height:44px;margin:-12px 0}
+.health{display:flex;width:100%;justify-content:space-between;font-size:.85rem;text-decoration:none;color:var(--ink);align-items:center;min-height:44px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:0 12px;gap:8px}
+.pos{color:var(--buy-ink)}.neg{color:var(--sell-ink)}
+/* the balance rail: every score on one -10..+10 line with zero in the middle */
+.rail{position:relative;display:block;height:6px;border-radius:3px;background:var(--sunk);overflow:hidden}
+.rail::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--muted)}
+.rail i{position:absolute;top:0;bottom:0;transition:width .4s var(--ease),left .4s var(--ease)}
+.rail i.pos{background:var(--buy)}.rail i.neg{background:var(--sell)}
+.ladder{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,44px);grid-auto-flow:column;gap:0 14px;list-style:none;margin:0;padding:0}
+.ladder a,.pick{display:grid;text-decoration:none;color:var(--ink);border-radius:8px;transition:background-color .15s,transform .12s var(--ease)}
+.ladder a{grid-template-columns:14px 34px 1fr 34px;align-items:center;gap:6px;height:44px}
+.ladder a:hover,.pick:hover,.row:hover,.cell:hover{background:var(--sunk)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two>div{min-width:0}
+.two ol{list-style:none;margin:0;padding:0}
+.pick{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;padding:5px 6px;min-height:46px;column-gap:4px;border-bottom:1px solid var(--line);border-radius:0}
+.pick b{font-size:.9rem}
+.pick .n{grid-row:1/3;grid-column:2;align-self:center;font-size:1.1rem;font-weight:750}
+.pick small{font-size:.72rem;color:var(--muted);white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.tiles button{flex-direction:column;align-items:flex-start;gap:0;padding:8px 10px;min-height:66px}
+.tiles b{font-size:1.15rem;font-weight:750}
+.tiles span{font-size:.75rem;color:var(--muted);text-align:left}
+.events{list-style:none;margin:0;padding:0}
+.events li{display:grid;grid-template-columns:78px 36px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:.85rem}
+.events li.past{opacity:.75}
+.imp{font-weight:700;font-size:.72rem}
+.imp.High{color:var(--sell-ink)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:.8rem;white-space:nowrap}
+.tag{display:inline-block;border:1px solid var(--warn);color:var(--warn);border-radius:6px;padding:0 5px;font-size:.7rem;font-weight:700;white-space:nowrap}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.filters input{flex:1 1 140px;min-width:0}
+.seg{display:flex;gap:6px;overflow-x:auto;padding:4px 3px;scrollbar-width:thin}
+.seg>*{flex:0 0 auto;min-width:44px}
+.seg.wrap{flex-wrap:wrap}
+.seg>[aria-pressed=true],.seg>[aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);min-height:60px;transition:background-color .15s,transform .12s var(--ease)}
+.row .r{text-align:right}
+.row .r strong{font-size:1.15rem;display:block}
+.name{font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip{display:flex;gap:2px;margin-top:4px}
+.heat{display:inline-flex;align-items:center;justify-content:center;border-radius:4px;background:var(--sunk);font-size:.75rem;font-weight:700;min-width:22px;height:20px;color:var(--ink)}
+.h2p{background:color-mix(in srgb,var(--buy) 38%,var(--surface))}.h1p{background:color-mix(in srgb,var(--buy) 18%,var(--surface))}
+.h2n{background:color-mix(in srgb,var(--sell) 38%,var(--surface))}.h1n{background:color-mix(in srgb,var(--sell) 18%,var(--surface))}
+.hx{color:var(--muted);background:transparent;border:1px dashed var(--line)}
+.strip .heat{flex:1;max-width:34px;flex-direction:column;height:30px;line-height:1.05}
+.strip .heat small{font-size:.58rem;font-weight:600;color:var(--muted)}
+.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.82rem}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
+th{font-weight:650;color:var(--muted);font-size:.75rem}
+tr>:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1}
+thead th{position:sticky;top:0;background:var(--surface);z-index:2}
+thead th:first-child{z-index:3}
+td a.go,th a.go{min-width:44px;display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none;color:var(--ink)}
+td a.go:hover{text-decoration:underline}
+th button{border:0;background:none;padding:0 2px;font-weight:650;min-width:44px}
+th[aria-sort] button{color:var(--ink);text-decoration:underline}
+td .heat{min-width:46px;padding:0 5px}
+.matrix td,.matrix th{padding:1px;text-align:center}
+.cell{margin:auto;display:flex;align-items:center;justify-content:center;width:46px;height:44px;border-radius:6px;text-decoration:none;color:var(--ink);font-weight:700;font-size:.8rem}
+a.cell.h2p:hover,a.cell.h1p:hover,a.cell.h2n:hover,a.cell.h1n:hover{outline:2px solid var(--ink)}
+.score-big{font-size:clamp(2.6rem,10vw,3.6rem);font-weight:800;letter-spacing:-.03em;line-height:1}
+.big-rail{margin:14px 0 2px}
+.big-rail .rail{height:12px;border-radius:6px}
+.ticks{position:relative;height:18px;font-size:.68rem;color:var(--muted)}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.chg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.85rem}
+.factor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line)}
+.factor>div{grid-column:1/-1;font-size:.85rem;overflow-wrap:anywhere}
+.factor .pts{font-weight:750;text-align:right}
+.sum{font-size:.9rem;overflow-wrap:anywhere}
+.chart{position:relative;width:100%;touch-action:pan-y}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart text{fill:var(--muted);font-size:11px;font-family:inherit}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .zero{stroke:var(--muted);stroke-width:1}
+.chart .ln{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.chart .cur{stroke:var(--accent);stroke-width:1}
+.chart .dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.chart .bp{fill:var(--buy)}.chart .bn{fill:var(--sell)}
+.readout{font-size:.8rem;color:var(--muted);min-height:1.4em}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;font-weight:650;font-size:.85rem}
+summary::before{content:"+";width:14px}
+details[open]>summary::before{content:"−"}
+.info{min-width:44px;border:0;background:none;color:var(--muted);padding:0}
+.info::before{content:"i";width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;font-size:12px;font-weight:700;line-height:15px;text-align:center}
+.info-s{margin:-12px 0}
+#tip{position:fixed;z-index:20;width:min(280px,calc(100vw - 16px));background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;font-size:.84rem;animation:pop .16s var(--ease)}
+#tip a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+@keyframes pop{from{opacity:0;transform:scale(.96)}}
+.flash{animation:flash 1.4s ease-out}
+@keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 35%,transparent)}}
+.slider{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:0 10px;padding:6px 0;border-top:1px solid var(--line)}
+.slider input{grid-column:1/-1;width:100%;height:44px;accent-color:var(--accent);margin:0}
+.slider output{text-align:right;font-weight:750}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.checks label,.check{display:flex;align-items:center;gap:8px;min-height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.num{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.num input{width:100%}
+[data-id=guide] td,[data-id=guide] th{white-space:normal;text-align:left}
+textarea{width:100%;min-height:180px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:8px;font-family:ui-monospace,monospace;font-size:.75rem}
+.changed{color:var(--warn);font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+@media (min-width:720px){
+  body{padding:0 0 0 190px}
+  nav#tabs{inset:0 auto 0 0;width:190px;flex-direction:column;justify-content:flex-start;border-top:0;border-right:1px solid var(--line);padding:64px 10px 10px;gap:4px}
+  nav#tabs a{flex:none;flex-direction:row;justify-content:flex-start;gap:10px;min-height:44px;padding:0 12px;border:0;border-left:3px solid transparent;font-size:.9rem;border-radius:8px}
+  nav#tabs a:hover{background:var(--sunk)}
+  nav#tabs a[aria-current]{border-left-color:var(--accent);background:var(--sunk)}
+  header{padding-left:24px;padding-right:24px}
+  main{padding:4px 24px 32px}.banner{margin:4px 24px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wide2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  .ladder{grid-template-columns:1fr;grid-template-rows:none;grid-auto-flow:row}
+  .ladder a{grid-template-columns:18px 40px 1fr 40px}
+}
+@media (min-width:1100px){
+  .today{display:grid;grid-template-columns:300px minmax(0,1fr);gap:0 20px;align-items:start}
+  .today>.full{grid-column:1/-1}
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .flash{animation:none!important;outline:3px solid var(--accent)}}
+</style>
+</head>
+<body>
+<nav id="tabs" aria-label="Screens"></nav>
+<header><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="12" width="22" height="2" rx="1" fill="currentColor"/><rect x="6" y="4" width="5" height="8" rx="1.5" style="fill:var(--buy)"/><rect x="15" y="14" width="5" height="8" rx="1.5" style="fill:var(--sell)"/></svg>
+<b>Global Edge</b><span class="when" id="when"></span></header>
+<div id="banners" aria-live="polite"></div>
+<main id="view" tabindex="-1"><p class="muted">Loading the latest data…</p></main>
+<div id="tip" hidden></div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script>
+"use strict";
+/*SCORING*/
+// Mirrors app/collector/scoring.py: combine() and label(). app/tests/test_page_score.py proves they agree.
+const CAT_ORDER = ["technical","positioning","retail","options","growth","rates","seasonality","risk"];
+function catValue(factors,cat){
+  let p=0,m=0;
+  for(const f of factors)if(f.cat===cat&&f.points!==null){p+=f.points;m+=f.max}
+  return m?p/m:null;
+}
+function combine(factors,weights){
+  let used=0,applies=0,total=0;
+  for(const cat of CAT_ORDER){
+    if(factors.every(f=>f.cat!==cat||f.na))continue;
+    const w=weights[cat];applies+=w;
+    const v=catValue(factors,cat);
+    if(v!==null){used+=w;total+=w*v}
+  }
+  if(!used)return{score:null,coverage:0,used:0,applies};
+  return{score:Math.floor(10*total/used*10+0.5)/10+0,coverage:used/applies,used,applies};
+}
+function labelFor(score,t){
+  if(score===null)return null;
+  if(score>=t.strong_buy)return"Strong Buy";
+  if(score>=t.buy)return"Buy";
+  if(score>t.sell)return"Neutral";
+  if(score>t.strong_sell)return"Sell";
+  return"Strong Sell";
+}
+/*END SCORING*/
+
+// ---------------------------------------------------------------- helpers
+const $=(s,el=document)=>el.querySelector(s), $$=(s,el=document)=>[...el.querySelectorAll(s)];
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const isNum=v=>typeof v==="number"&&isFinite(v);
+const sum=xs=>xs.reduce((a,b)=>a+b,0);
+const fix=(v,d=1)=>isNum(v)?v.toFixed(d).replace(/^-(?=[0.]*$)/,"").replace("-","−"):"no data";
+const signed=(v,d=1)=>isNum(v)?(Number(v.toFixed(d))>0?"+":"")+fix(v,d):"no data";
+const tone=v=>!isNum(v)||v===0?"":v>0?"pos":"neg";
+const pct=(v,d=2)=>isNum(v)?`<span class="${tone(v)}">${signed(v,d)}%</span>`:'<span class="muted">no data</span>';
+const num=v=>isNum(v)?v.toLocaleString("en-GB",{maximumSignificantDigits:v>=1000?7:5}):"no data";
+const DAY=864e5;
+function dayText(d){
+  const t=Date.parse(String(d).slice(0,10)+"T00:00:00Z");
+  return isNaN(t)?"date unknown":new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}).replace(/ 20(\d\d)$/," '$1");
+}
+function daysOld(d){
+  const n=new Date();
+  return Math.round((Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-Date.parse(String(d).slice(0,10)+"T00:00:00Z"))/DAY);
+}
+function ageText(d){
+  const days=daysOld(d);if(isNaN(days))return"";
+  return days<=0?"today":days===1?"yesterday":days+" days old";
+}
+const dated=d=>d?`${dayText(d)} (${ageText(d)})`:"no date";
+function sinceText(ms){const m=Math.max(0,Math.round(ms/6e4));return m<60?m+" min ago":m<2880?Math.round(m/60)+" h ago":Math.round(m/1440)+" days ago"}
+// hours that fell on Monday to Friday (UTC): the collector does not run most of the weekend
+function weekdayHours(from,to){let h=0;for(let t=from+36e5;t<=to&&h<=99;t+=36e5){const d=new Date(t).getUTCDay();if(d&&d<6)h++}return h}
+
+// ---------------------------------------------------------------- state and settings
+const KEY="globaledge.settings";
+let D=null,S=null,byId=new Map(),local={},fromCache=false,loadedAt=0,charts=[],lastHash="",moved=false;
+const ui={cls:"all",q:"",sort:"score",dir:-1,high:false};
+const scrolls=new Map();
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){return{}}};
+const write=()=>{try{Object.keys(local).length?localStorage.setItem(KEY,JSON.stringify(local)):localStorage.removeItem(KEY);return true}catch(e){return false}};
+const TH=[["strong_buy","Strong Buy from"],["buy","Buy from"],["sell","Sell at or below"],["strong_sell","Strong Sell at or below"]];
+const orderedTh=t=>t.strong_buy>t.buy&&t.buy>t.sell&&t.sell>t.strong_sell;
+// Anything from a link or from storage is untrusted: keep only known names with sane values.
+function cleanSettings(o){
+  const out={};
+  if(!o||typeof o!=="object")return out;
+  const ok=(v,min)=>isNum(v)&&v>=min&&v<=1000;
+  for(const[group,names,min]of[["w",CAT_ORDER,0],["t",TH.map(x=>x[0]),-1000]]){
+    const src=o[group];if(!src||typeof src!=="object")continue;
+    for(const n of names)if(Object.hasOwn(src,n)&&ok(src[n],min)&&src[n]!==D.settings[group==="w"?"weights":"thresholds"][n])(out[group]??={})[n]=src[n];
+  }
+  if(out.t&&!orderedTh({...D.settings.thresholds,...out.t}))delete out.t;
+  if(out.w&&!Object.values({...D.settings.weights,...out.w}).some(v=>v>0))delete out.w;
+  if(Array.isArray(o.h)){
+    const h=[...new Set(o.h.filter(x=>typeof x==="string"&&byId.has(x)))].sort();
+    if(h.join()!==[...(D.settings.hidden||[])].sort().join())out.h=h;
+  }
+  return out;
+}
+const changed=()=>Object.keys(local).length>0;
+function recompute(){
+  const f=D.settings;
+  S={weights:{...f.weights,...local.w},thresholds:{...f.thresholds,...local.t},hidden:new Set(local.h||f.hidden||[]),low:f.low_data_coverage};
+  for(const i of D.instruments){
+    const r=combine(i.factors,S.weights);
+    Object.assign(i,{sc:r.score,cov:r.coverage,used:r.used,lab:labelFor(r.score,S.thresholds),low:r.coverage<S.low});
+  }
+}
+const visible=()=>D.instruments.filter(i=>!S.hidden.has(i.id));
+const byScore=(a,b)=>(b.sc??-99)-(a.sc??-99)||a.id.localeCompare(b.id);
+
+// ---------------------------------------------------------------- small pieces
+const MARK={"Strong Buy":"▲▲","Buy":"▲","Neutral":"●","Sell":"▼","Strong Sell":"▼▼"};
+const chip=i=>i.lab?`<span class="chip ${/Buy/.test(i.lab)?"pos":/Sell/.test(i.lab)?"neg":"muted"}"><span aria-hidden="true">${MARK[i.lab]}</span>${i.lab}</span>`:'<span class="chip muted">no data</span>';
+const lowTag=i=>i.low?' <span class="tag">low data</span>':"";
+function rail(sc){
+  if(!isNum(sc))return'<span class="rail"></span>';
+  const w=Math.min(10,Math.abs(sc))*5;
+  return`<span class="rail" aria-hidden="true"><i class="${tone(sc)}" style="left:${sc<0?50-w:50}%;width:${w}%"></i></span>`;
+}
+const near=v=>v!==null&&Math.abs(v)<.05?0:v; // what prints as 0.0 is not tinted
+const heatClass=x=>{const v=near(x);return v===null?"hx":v>.5?"h2p":v>0?"h1p":v<-.5?"h2n":v<0?"h1n":""};
+const heatMark=x=>{const v=near(x);return v===null?"·":v>.5?"++":v>0?"+":v<-.5?"−−":v<0?"−":"0"};
+const SHORT={technical:"Tec",positioning:"COT",retail:"Ret",options:"Opt",growth:"Gro",rates:"Rat",seasonality:"Sea",risk:"Geo"};
+const catName=c=>(D.categories.find(x=>x.id===c)||{name:c}).name;
+const applies=(i,c)=>i.factors.some(f=>f.cat===c);
+const fits=(i,c)=>i.factors.some(f=>f.cat===c&&!f.na); // false too when no source can ever exist for it
+function strip(i){
+  const cells=CAT_ORDER.filter(c=>applies(i,c)).map(c=>{
+    const v=catValue(i.factors,c);
+    return`<span class="heat ${heatClass(v)}"><small aria-hidden="true">${SHORT[c]}</small><span aria-hidden="true">${heatMark(v)}</span><span class="sr">${esc(catName(c))} ${v===null?"not scored":signed(v,2)}.</span></span>`;
+  });
+  return`<span class="strip">${cells.join("")}</span>`;
+}
+const info=(key,label)=>`<button type="button" class="info" data-tip="${esc(key)}" aria-label="About ${esc(label)}" aria-expanded="false"></button>`;
+const scroller=(label,html)=>`<div class="scroll" tabindex="0" role="region" aria-label="${esc(label)}">${html}</div>`;
+const head=(title,extra="")=>`<div class="head"><h2>${title}</h2>${extra}</div>`;
+
+// ---------------------------------------------------------------- charts (hand-made SVG, drawn to the box width)
+function chart(spec){const n=charts.push(spec)-1;return`<div class="chart" data-c="${n}" tabindex="0" role="img" aria-label="${esc(spec.aria)}"></div><div class="readout" aria-live="polite"></div>`}
+function draw(el){
+  const c=charts[el.dataset.c],W=Math.max(200,el.clientWidth),H=c.h||130,L=4,R=46,T=8,B=c.xl?18:8;
+  const vals=c.v.filter(isNum);
+  if(!vals.length){el.innerHTML='<p class="muted small">No data to draw.</p>';return}
+  let lo=Math.min(...vals),hi=Math.max(...vals);
+  if(c.zero||c.bars){lo=Math.min(lo,0);hi=Math.max(hi,0)}
+  if(c.range){[lo,hi]=c.range}
+  if(hi===lo){hi+=1;lo-=1}
+  const n=c.v.length,iw=W-L-R,ih=H-T-B,y=v=>T+ih*(hi-v)/(hi-lo);
+  const x=c.bars?i=>L+iw*(i+.5)/n:i=>L+(n>1?iw*i/(n-1):iw/2);
+  const f=c.fmt||(v=>num(v));
+  let s=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">`;
+  for(const g of[hi,lo])s+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${y(g)}" y2="${y(g)}"/><text x="${W-R+5}" y="${y(g)+4}">${esc(f(g))}</text>`;
+  if(lo<0&&hi>0)s+=`<line class="zero" x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}"/><text x="${W-R+5}" y="${y(0)+4}">0</text>`;
+  if(c.bars){
+    const bw=Math.max(1,iw/n-2);
+    c.v.forEach((v,i)=>{if(!isNum(v))return;
+      const a=y(Math.max(v,0)),h=Math.max(1,Math.abs(y(v)-y(0)));
+      s+=`<rect class="${v<0?"bn":"bp"}" x="${x(i)-bw/2}" y="${a}" width="${bw}" height="${h}" rx="${Math.min(3,bw/2)}" opacity="${c.hi===undefined||c.hi===i?1:.55}"/>`;
+    });
+  }else{
+    let d="",pen=false;
+    c.v.forEach((v,i)=>{if(!isNum(v)){pen=false;return}d+=(pen?"L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1);pen=true});
+    let last=n-1;while(!isNum(c.v[last]))last--;
+    s+=`<path class="ln" d="${d}"/><circle class="dot" cx="${x(last)}" cy="${y(c.v[last])}" r="4"/>`;
+  }
+  if(c.xl)c.xl.forEach(([i,t])=>{const px=x(i),a=c.bars?"middle":i===0?"start":i===n-1?"end":"middle";s+=`<text x="${px}" y="${H-3}" text-anchor="${a}">${esc(t)}</text>`});
+  s+=`<line class="cur" x1="0" x2="0" y1="${T}" y2="${H-B}" visibility="hidden"/></svg>`;
+  el.innerHTML=s;
+  const out=el.nextElementSibling,cur=$(".cur",el);
+  let at=n-1;
+  const show=i=>{at=Math.max(0,Math.min(n-1,i));cur.setAttribute("x1",x(at));cur.setAttribute("x2",x(at));cur.setAttribute("visibility","visible");out.textContent=c.tip(at)};
+  el.onpointermove=el.onpointerdown=e=>{const px=(e.clientX-el.getBoundingClientRect().left)*W/el.clientWidth;show(c.bars?Math.floor((px-L)/iw*n):Math.round((px-L)/iw*(n-1)))};
+  el.onpointerleave=()=>{cur.setAttribute("visibility","hidden");out.textContent=""};
+  el.onkeydown=e=>{const step={ArrowLeft:-1,ArrowRight:1}[e.key];if(step){e.preventDefault();show(at+step)}};
+}
+const drawAll=()=>$$(".chart").forEach(draw);
+function table(headers,rows){return`<table><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`}
+const numbers=(headers,rows)=>`<details><summary>Show the numbers</summary>${scroller("Numbers behind the chart",table(headers,rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`)))}</details>`;
+
+// ---------------------------------------------------------------- Today
+function health(){
+  const on=D.sources.filter(s=>s.status!=="off"),ok=on.filter(s=>s.status==="ok").length;
+  return`<a class="health" href="#data/sources"><span><b class="${ok<on.length?"changed":""}">${ok<on.length?"⚠":"✓"} ${ok} of ${on.length}</b> sources fresh, updated ${esc(sinceText(Date.now()-Date.parse(D.generated)))}</span><span aria-hidden="true">›</span></a>`;
+}
+function ladder(){
+  const list=visible().filter(i=>i.class==="currency").sort(byScore);
+  return`<ol class="ladder">${list.map((i,n)=>`<li><a href="#i/${esc(i.id)}" data-tip="i:${esc(i.id)}"><span class="muted small">${n+1}</span><b>${esc(i.id)}</b>${rail(i.sc)}<b class="${tone(i.sc)}" style="text-align:right">${isNum(i.sc)?signed(i.sc):"–"}<span class="sr"> ${i.lab||"no data"}${i.low?", low data":""}</span>${i.low?'<span aria-hidden="true">*</span>':""}</b></a></li>`).join("")}</ol>`
+    +(list.some(i=>i.low)?'<p class="muted small">* low data</p>':"");
+}
+function picks(){
+  const all=visible().filter(i=>i.class!=="currency"&&isNum(i.sc));
+  const good=all.filter(i=>!i.low).sort(byScore);
+  const col=(title,list)=>`<div>${head(title)}<ol>${list.map(i=>`<li><a class="pick" href="#i/${esc(i.id)}" data-tip="i:${esc(i.id)}"><b>${esc(i.id)}</b><span class="n ${tone(i.sc)}">${signed(i.sc)}</span><small>${chip(i)}</small></a></li>`).join("")||'<li class="muted small">None right now.</li>'}</ol></div>`;
+  const out=all.filter(i=>i.low&&i.lab!=="Neutral").length;
+  return`<div class="two">${col("Best buys",good.filter(i=>/Buy/.test(i.lab)).slice(0,5))}${col("Best sells",good.filter(i=>/Sell/.test(i.lab)).reverse().slice(0,5))}</div>`
+    +(out?`<p class="muted small">${out} with a signal but low data left out. <a href="#rankings">See all</a></p>`:"");
+}
+const series=id=>D.us.series.find(s=>s.id===id);
+function gaugeList(){
+  const g=D.gauges||{},dxy=byId.get("DXY"),us=(id,name,unit,about)=>{const s=series(id);return{id,name,v:s&&isNum(s.last)?fix(s.last,2)+unit:null,d:s&&s.as_of,max:10,about,link:"#data/macro/"+id,sub:s&&isNum(s.last)&&isNum(s.prev)?signed(s.last-s.prev,2)+" on the day":""}};
+  const gv=(id,name,o,d,max,about,link)=>({id,name,v:o?fix(o.v,d):null,d:o&&o.as_of,max,about,link,sub:""});
+  const fng=g.crypto_fng,p=dxy&&dxy.price;
+  return[gv("vix","VIX",g.vix,1,5,"Expected swing in US shares. Higher means more fear.","#data/sources"),
+    us("DGS10","US 10-year","%","Yield on US government 10-year debt."),
+    us("DGS2","US 2-year","%","Yield that follows expected US central bank rates."),
+    us("T10Y2Y","10Y − 2Y"," pts","Below zero is an inverted curve, often read as a slowdown warning."),
+    {id:"dxy",name:"Dollar index",v:p?fix(p.last,2):null,d:p&&p.as_of,max:5,about:"The US dollar against a basket of major currencies.",link:"#i/DXY",sub:p&&isNum(p.chg1d)?signed(p.chg1d,2)+"% on the day":""},
+    gv("fng","Crypto fear & greed",fng,0,4,"0 is extreme fear, 100 extreme greed.","#i/BTCUSD"),
+    gv("gpr","Geopolitical risk",g.gpr,0,21,"30-day average of a news-based risk index (Caldara & Iacoviello).","#i/XAUUSD")];
+}
+const gauges=()=>`<div class="tiles">${gaugeList().map(g=>`<button type="button" data-tip="g:${g.id}" aria-expanded="false"><span>${g.name}</span><b>${g.v??'<span class="muted">no data</span>'}</b><span>${g.d?dayText(g.d)+(daysOld(g.d)>g.max?` <span class="tag">old</span> ${daysOld(g.d)} days`:""):"not available"}</span></button>`).join("")}</div>`;
+const timeFmt=t=>new Date(t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+const dayFmt=t=>new Date(t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+const tz=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){return"your time zone"}};
+function eventRow(e,withDay){
+  const t=Date.parse(e.t),past=t<Date.now();
+  return`<li class="${past?"past":""}"><span>${withDay?dayFmt(t)+"<br>":""}<b>${timeFmt(t)}</b></span><b>${esc(e.ccy)}</b><span>${esc(e.title)}<br><span class="imp ${e.impact==="High"?"High":""}">${esc(e.impact)}</span> <span class="muted small">${e.forecast?"forecast "+esc(e.forecast)+" ":""}${e.previous?"previous "+esc(e.previous):""}${past?" (passed)":""}</span></span></li>`;
+}
+function today(){
+  const next=D.calendar.filter(e=>/High|Medium/.test(e.impact)&&Date.parse(e.t)>=Date.now()).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t)).slice(0,5);
+  return`<h1 class="sr">Today</h1>${health()}<div class="today">
+<section>${head("Currency strength",'<a href="#currencies">Why</a>')}<div id="ladder">${ladder()}</div></section>
+<section>${picks()}</section>
+<section class="full">${head("Risk mood")}${gauges()}</section>
+<section class="full">${head("Next events",'<a href="#data/calendar">Full calendar</a>')}<ul class="events">${next.map(e=>eventRow(e,true)).join("")||'<li>No more High or Medium events in this data.</li>'}</ul>
+<p class="muted small">Times in ${esc(tz())}. </p><p><a class="btn" href="#settings/guide">How to read a score</a></p></section></div>`;
+}
+
+// ---------------------------------------------------------------- Rankings
+const CLASSES=[["all","All"],["fx","FX pairs"],["index","Indices"],["metal","Metals"],["energy","Energy"],["crypto","Crypto"],["currency","Currencies"],["other","Bond & dollar"]];
+const inClass=(i,c)=>c==="all"||(c==="other"?i.class==="bond"||i.class==="dollar":i.class===c);
+const wide=()=>matchMedia("(min-width:1100px)").matches;
+function sorted(){
+  const q=ui.q.trim().toLowerCase();
+  const key=i=>ui.sort==="score"?i.sc:ui.sort==="coverage"?i.cov:catValue(i.factors,ui.sort);
+  return visible().filter(i=>inClass(i,ui.cls)&&(!q||(i.id+" "+i.name).toLowerCase().includes(q))).sort((a,b)=>{
+    const x=key(a),y=key(b);
+    if(x===null||y===null)return(x===null)-(y===null)||byScore(a,b);
+    return ui.dir*(x-y)||byScore(a,b);
+  });
+}
+function rankList(){
+  const list=sorted();
+  if(!list.length)return'<p class="muted">Nothing matches. Clear the search or choose another group.</p>';
+  if(!wide())return`<p class="muted small">${list.length} shown. ++ and + lean buy, −− and − lean sell, 0 even, · no data.</p>`+list.map(i=>`<a class="row" data-id="${esc(i.id)}" href="#i/${esc(i.id)}"><span style="min-width:0"><b>${esc(i.id)}</b>${lowTag(i)}<div class="name">${esc(i.name)}</div>${strip(i)}</span><span class="r"><strong class="${tone(i.sc)}">${isNum(i.sc)?signed(i.sc):"–"}</strong>${chip(i)}${rail(i.sc)}</span></a>`).join("");
+  const th=(k,l)=>`<th scope="col"${ui.sort===k?` aria-sort="${ui.dir<0?"descending":"ascending"}"`:""}><button type="button" data-sort="${k}">${l}${ui.sort===k?ui.dir<0?" ↓":" ↑":""}</button></th>`;
+  return scroller("Rankings",`<table><thead><tr><th scope="col">Instrument</th>${th("score","Score")}<th scope="col" style="text-align:left">Label</th>${th("coverage","Data")}${CAT_ORDER.map(c=>th(c,`<abbr title="${esc(catName(c))}">${SHORT[c]}</abbr>`)).join("")}</tr></thead><tbody>${list.map(i=>`<tr data-id="${esc(i.id)}"><td><a class="go" href="#i/${esc(i.id)}" data-tip="i:${esc(i.id)}">${esc(i.id)}</a>${lowTag(i)}</td><td><b class="${tone(i.sc)}">${isNum(i.sc)?signed(i.sc):"–"}</b>${rail(i.sc)}</td><td style="text-align:left">${chip(i)}</td><td>${Math.round(i.cov*100)}%</td>${CAT_ORDER.map(c=>{if(!applies(i,c))return"<td></td>";const v=catValue(i.factors,c);return`<td><span class="heat ${heatClass(v)}">${v===null?"·":signed(v,1)}</span></td>`}).join("")}</tr>`).join("")}</tbody></table>`);
+}
+function rankings(){
+  const opt=(v,l)=>`<option value="${v}"${ui.sort===v?" selected":""}>${esc(l)}</option>`;
+  return`<h1>Rankings</h1><div class="seg" role="group" aria-label="Group">${CLASSES.map(([k,l])=>`<button type="button" data-cls="${k}" aria-pressed="${ui.cls===k}">${l}</button>`).join("")}</div>
+<div class="filters"><input type="search" id="q" placeholder="Search name or symbol" aria-label="Search" value="${esc(ui.q)}">
+<select id="sort" aria-label="Sort by">${opt("score","Sort: score")}${opt("coverage","Sort: data coverage")}${CAT_ORDER.map(c=>opt(c,"Sort: "+catName(c))).join("")}</select>
+<button type="button" id="dir" aria-label="Reverse order">${ui.dir<0?"High first ↓":"Low first ↑"}</button></div><div id="list">${rankList()}</div>`;
+}
+
+// ---------------------------------------------------------------- Currencies
+function currencies(){
+  const list=visible().filter(i=>i.class==="currency").sort(byScore);
+  const cats=CAT_ORDER.filter(c=>list.some(i=>applies(i,c)));
+  const strength=table(["Currency","Score",...cats.map(c=>`<abbr title="${esc(catName(c))}">${SHORT[c]}</abbr>`)],list.map(i=>`<tr data-id="${esc(i.id)}"><td><a class="go" href="#i/${esc(i.id)}" data-tip="i:${esc(i.id)}">${esc(i.id)}</a>${i.low?' <span class="tag">low</span>':""}</td><td><b class="${tone(i.sc)}">${isNum(i.sc)?signed(i.sc):"–"}</b></td>${cats.map(c=>{const v=applies(i,c)?catValue(i.factors,c):null;return`<td><span class="heat ${heatClass(v)}">${v===null?"·":signed(v,1)}</span></td>`}).join("")}</tr>`));
+  const ids=D.instruments.filter(i=>i.class==="currency").map(i=>i.id).filter(c=>!S.hidden.has(c));
+  const cell=(b,q)=>{
+    if(b===q)return'<span class="cell muted" aria-hidden="true">·</span>';
+    const direct=byId.get(b+q),p=direct||byId.get(q+b);
+    if(!p||S.hidden.has(p.id)||!isNum(p.sc))return`<span class="cell muted" title="${p?"hidden or no data":"not covered"}">–</span>`;
+    const v=direct?p.sc:-p.sc||0,cls=v>=5?"h2p":v>=2?"h1p":v<=-5?"h2n":v<=-2?"h1n":"";
+    return`<a class="cell ${cls}" href="#i/${esc(p.id)}" aria-label="${b} against ${q}: ${signed(v)}${direct?"":`, reversed from ${p.id}`}${p.low?", low data":""}">${signed(v)}${p.low?"*":""}</a>`;
+  };
+  return`<h1>Currencies</h1>${head("Strength by category")}${scroller("Currency strength by category",strength)}
+${head("Pair matrix",info("matrix","the pair matrix"))}<p class="muted small">Row is the base, column the quote. A plus favours the row currency. Tap a cell to open the pair. * low data.</p>
+${scroller("Pair matrix",`<table class="matrix"><thead><tr><th scope="col">Base</th>${ids.map(q=>`<th scope="col">${q}</th>`).join("")}</tr></thead><tbody>${ids.map(b=>`<tr><th scope="row">${b}</th>${ids.map(q=>`<td>${cell(b,q)}</td>`).join("")}</tr>`).join("")}</tbody></table>`)}`;
+}
+
+// ---------------------------------------------------------------- Data
+const TABS=[["cot","COT"],["macro","Macro"],["options","Options"],["season","Seasonality"],["calendar","Calendar"],["sources","Sources"]];
+const MONTHS="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const link=i=>`<a class="go" href="#i/${esc(i.id)}">${esc(i.id)}</a>`;
+function dataScreen(tab){
+  const body={cot:dCot,macro:dMacro,options:dOptions,season:dSeason,calendar:dCalendar,sources:dSources}[tab]();
+  return`<h1>Data</h1><nav class="seg wrap" aria-label="Data sections">${TABS.map(([k,l])=>`<a class="btn" href="#data/${k}"${tab===k?' aria-current="page"':""}>${l}</a>`).join("")}</nav>${body}`;
+}
+function dCot(){
+  const rows=visible().filter(i=>i.cot).sort((a,b)=>(b.cot.net_pct??-999)-(a.cot.net_pct??-999));
+  return`${head("Large speculators in futures",info("cot","positioning"))}<p class="muted small">CFTC weekly report. Net % is longs minus shorts over their total.</p>`
+    +(rows.length?scroller("Positioning",table(["Market","Net %","3-year percentile","4-week change","Crowded","Report date"],rows.map(i=>{const c=i.cot;return`<tr data-id="${esc(i.id)}"><td>${link(i)}</td><td class="${tone(c.net_pct)}">${signed(c.net_pct)}</td><td>${fix(c.pctile,0)}</td><td class="${tone(c.chg)}">${signed(c.chg)}</td><td>${c.crowded?'<span class="tag">crowded</span>':c.pctile===null?"no data":"no"}</td><td>${dated(c.as_of||c.hist?.at(-1)?.[0])}</td></tr>`}))):'<p class="muted">No positioning data right now. See Sources.</p>');
+}
+function usCard(s){
+  const h=s.hist||[],daily=h.length>30;
+  return`<article class="card" data-id="${esc(s.id)}"><h3>${esc(s.name)}</h3><p><b style="font-size:1.4rem">${isNum(s.last)?fix(s.last,2):"no data"}</b> <span class="muted">${esc(s.unit)}</span> ${isNum(s.last)&&isNum(s.prev)?`<span class="small muted">${signed(s.last-s.prev,2)} from before</span>`:""}<br><span class="muted small">${s.as_of?(daily?dated(s.as_of):"period starting "+dayText(s.as_of)):"Not available from the source."}</span></p>`
+    +(h.length>1?chart({v:h.map(r=>r[1]),h:100,fmt:v=>fix(v,2),aria:`${s.name}, ${dayText(h[0][0])} to ${dayText(h.at(-1)[0])}, last ${s.last} ${s.unit}`,xl:[[0,dayText(h[0][0])],[h.length-1,dayText(h.at(-1)[0])]],tip:i=>`${dayText(h[i][0])}: ${fix(h[i][1],2)} ${s.unit}`})+numbers(["Date",esc(s.unit)],h.slice(-12).reverse().map(r=>[dayText(r[0]),fix(r[1],2)])):"")+"</article>";
+}
+function dMacro(){
+  const m=D.macro;
+  const FACTOR={gdp:"growth.gdp",retail_sales:"growth.retail_sales",unemployment:"growth.jobs",cpi:"rates.cpi",short_rate:"rates.short_rate",real_rate:"rates.real_rate",y10:"rates.y10_change"};
+  const mark=(a,row)=>{const p=byId.get(a)?.factors.find(f=>f.id===FACTOR[row])?.points;return p>0?"h1p":p<0?"h1n":""};
+  const rows=m.areas.map(a=>`<tr data-id="${esc(a)}"><th scope="row">${esc(a)}</th>${m.rows.map(r=>{const c=r.cells[a];if(!c)return'<td class="muted">no data</td>';const k=mark(a,r.id);
+    return`<td class="${k}"><b>${fix(c.v,2)}</b> ${k?`<span aria-label="${k==="h1p"?"supportive":"unsupportive"}">${k==="h1p"?"+":"−"}</span>`:""}<br><span class="muted small">${isNum(c.prev)?(c.v>c.prev?"▲ from ":c.v<c.prev?"▼ from ":"= ")+fix(c.prev,2):""} · ${esc(c.period)}</span></td>`}).join("")}</tr>`);
+  return`${head("Economies side by side",info("macro","the macro table"))}<p class="muted small">+ and − are the points a reading gives that currency’s score: + among the three most supportive of the majors, − among the three least. Unemployment and the 10-year yield are judged on their change over 3 months, not the level shown. The overnight rate is not scored. ▲▼ compare with the reading before. Source: OECD.</p>
+${scroller("Macro heatmap",table(["Area",...m.rows.map(r=>`${esc(r.name)}<br>${esc(r.unit)}`)],rows))}
+${head("US series")}<p class="muted small">Source: FRED.</p><div class="stack cards">${D.us.series.map(usCard).join("")}</div>`;
+}
+function dOptions(){
+  const rows=visible().filter(i=>i.options);
+  return`${head("Puts and calls",info("options","put/call and walls"))}<p class="muted small">From US-listed funds that track each market, so wall and spot prices are fund prices, not market prices. Contracts by open interest.</p>`
+    +(rows.length?scroller("Options",table(["Market","Fund","Put/call (open)","Put/call (volume)","Call wall","Put wall","Fund price","Calls open","Puts open","Fetched"],rows.map(i=>{const o=i.options;return`<tr data-id="${esc(i.id)}"><td>${link(i)}${o.thin?' <span class="tag">too thin</span>':""}</td><td>${esc(o.etf)}</td><td><b>${fix(o.pc_oi,2)}</b></td><td>${fix(o.pc_vol,2)}</td><td>${num(o.call_wall)}</td><td>${num(o.put_wall)}</td><td>${num(o.spot)}</td><td>${num(o.call_oi)}</td><td>${num(o.put_oi)}</td><td>${dated(o.as_of)}</td></tr>`}))):'<p class="muted">No options data right now. See Sources.</p>');
+}
+function dSeason(){
+  const rows=visible().filter(i=>i.season),m=new Date().getMonth();
+  return`${head("Average move by month, last 10 years",info("season","seasonality"))}<p class="muted small">Percent, completed years only. ${MONTHS[m]} is this month.</p>`
+    +scroller("Seasonality heat table",table(["Market",...MONTHS.map((x,n)=>n===m?`<b style="color:var(--ink)">▸${x}</b>`:x)],rows.map(i=>`<tr data-id="${esc(i.id)}"><td>${link(i)}</td>${i.season.map(r=>isNum(r.avg)?`<td class="${r.avg>1?"h2p":r.avg>0?"h1p":r.avg<-1?"h2n":r.avg<0?"h1n":""}">${signed(r.avg)}</td>`:'<td class="muted">–</td>').join("")}</tr>`)));
+}
+function dCalendar(){
+  const list=D.calendar.filter(e=>!ui.high||e.impact==="High").slice().sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
+  const days=new Map();for(const e of list){const k=dayFmt(Date.parse(e.t));days.set(k,[...(days.get(k)||[]),e])}
+  return`${head("This week",`<label class="check small"><input type="checkbox" id="high"${ui.high?" checked":""}>High impact only</label>`)}<p class="muted small">Times in ${esc(tz())}. Source: Forex Factory. Results (actuals) are not included.</p>`
+    +([...days].map(([k,v])=>`${head(k)}<ul class="events">${v.map(e=>eventRow(e,false)).join("")}</ul>`).join("")||'<p class="muted">No events in this data.</p>');
+}
+const STATUS={ok:"✓ Fresh",stale:"⚠ Old",failed:"✕ Failed",off:"○ Off"};
+function dSources(){
+  return`${head("Where the data comes from")}<p class="muted small">Collected ${dayFmt(Date.parse(D.generated))} at ${timeFmt(Date.parse(D.generated))}. Old or missing data is never counted as neutral: the factor is left out.</p>`
+    +D.sources.map(s=>`<div class="factor" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><b class="pts ${s.status==="failed"?"neg":s.status==="stale"?"changed":""}">${STATUS[s.status]||esc(s.status)}</b><div class="muted">${s.as_of?(s.id==="options"?"Last fetched ":"Newest data ")+dated(s.as_of):"No data"}${s.note?". "+esc(s.note):""}</div></div>`).join("");
+}
+
+// ---------------------------------------------------------------- Detail
+function arithmetic(i){
+  if(!isNum(i.sc))return'<p>No category has data, so there is no score.</p>';
+  const cats=CAT_ORDER.filter(c=>fits(i,c));
+  const terms=[],weights=[];
+  const rows=cats.map(c=>{
+    const have=i.factors.filter(f=>f.cat===c&&f.points!==null),w=S.weights[c];
+    if(!have.length)return`<tr><td>${esc(catName(c))}</td><td>not scored</td><td>${w}</td><td>left out</td></tr>`;
+    const p=+sum(have.map(f=>f.points)).toFixed(2),m=sum(have.map(f=>f.max));
+    terms.push(`${w}\u00a0×\u00a0(${fix(p,p%1?2:0)}\u00a0÷\u00a0${m})`);weights.push(w);
+    return`<tr><td>${esc(catName(c))}</td><td>${signed(p,p%1?2:0)} of ${m}</td><td>${w}</td><td class="${tone(p)}">${i.used?signed(10*w*(p/m)/i.used,2):"0"}</td></tr>`;
+  });
+  return scroller("How the score adds up",table(["Category","Points","Weight","Adds to score"],rows))
+    +`<p class="sum">10 × (${terms.join(" + ")}) ÷ (${weights.join(" + ")}) = <b class="${tone(i.sc)}">${signed(i.sc)}</b></p>`
+    +(changed()&&(local.w||local.t)?'<p class="changed small">Uses your own weights or thresholds from Settings.</p>':"");
+}
+function factorRow(f){
+  const got=f.points!==null;
+  return`<div class="factor"><b>${esc(f.name)}</b><span class="pts ${tone(f.points)}">${got?`${signed(f.points,f.points%1?2:0)} of ${esc(f.max)}`:'<span class="muted">not scored</span>'}</span>
+<div>${String(f.value??"no data").split(" | ").map(esc).join("<br>")}</div><div class="muted">${esc(f.why)}</div><div class="muted small">${f.as_of?(f.cat==="options"?"fetched ":"")+dated(f.as_of):"no date"}${f.source?" · "+esc(f.source):""}</div></div>`;
+}
+function cotBlock(i,title){
+  const c=i.cot;
+  if(!c)return"";
+  const h=c.hist||[];
+  return`<article class="card">${head(title,info("cot","positioning"))}<p>Funds net <b class="${tone(c.net_pct)}">${signed(c.net_pct)}%</b>, percentile ${fix(c.pctile,0)}, 4-week change ${signed(c.chg)} ${c.crowded?'<span class="tag">crowded</span>':""}<br><span class="muted small">Report ${dated(c.as_of||h.at(-1)?.[0])} · CFTC</span></p>`
+    +(h.length>1?chart({v:h.map(r=>r[1]),zero:true,fmt:v=>fix(v,0)+"%",aria:`Funds net position history for ${i.id}, latest ${c.net_pct}%`,xl:[[0,dayText(h[0][0])],[h.length-1,dayText(h.at(-1)[0])]],tip:n=>`${dayText(h[n][0])}: ${signed(h[n][1])}% net`})+numbers(["Report","Net %"],h.slice(-12).reverse().map(r=>[dayText(r[0]),signed(r[1])])):"")+"</article>";
+}
+function optBlock(i,title){
+  const o=i.options;
+  if(!o)return"";
+  const wall=(l,v)=>`<div><span class="muted small">${l}</span><br><b>${num(v)}</b></div>`;
+  return`<article class="card">${head(title,info("options","put/call and walls"))}<div class="num">${wall("Put wall",o.put_wall)}${wall(esc(o.etf)+" price",o.spot)}${wall("Call wall",o.call_wall)}${wall("Put/call, open",o.pc_oi)}${wall("Put/call, volume",o.pc_vol)}</div>
+<p class="muted small">${o.thin?'<span class="tag">too thin to score</span> ':""}Prices are for the fund ${esc(o.etf)}, not ${esc(i.id)}. ${num(o.call_oi)} calls and ${num(o.put_oi)} puts open, fetched ${dated(o.as_of)}.</p></article>`;
+}
+function seasonBlock(i){
+  if(!i.season)return"";
+  const s=i.season,m=new Date().getMonth();
+  return`<article class="card">${head("Average move by month",info("season","seasonality"))}${chart({v:s.map(r=>r.avg),bars:true,h:140,hi:m,fmt:v=>fix(v,1)+"%",aria:`Seasonality for ${i.id}. ${MONTHS[m]} average ${s[m]?.avg??"no data"} percent`,xl:s.map((r,n)=>[n,MONTHS[n][0]]),tip:n=>isNum(s[n].avg)?`${MONTHS[n]}: average ${signed(s[n].avg,2)}%, up in ${Math.round(s[n].hit*100)}% of ${s[n].n} years`:`${MONTHS[n]}: no data`})}
+${numbers(["Month","Average %","Up","Years"],s.map((r,n)=>[MONTHS[n],signed(r.avg,2),isNum(r.hit)?Math.round(r.hit*100)+"%":"no data",r.n]))}</article>`;
+}
+function priceCard(i){
+  const p=i.price;
+  if(!p)return i.class==="currency"?"":'<article class="card"><h2>Price</h2><p class="muted">No price data. The price source returned nothing for this one.</p></article>';
+  const v=p.spark||[];
+  return`<article class="card">${head("Price")}<p><b style="font-size:1.5rem">${num(p.last)}</b> <span class="muted small">${dated(p.as_of)}</span></p><p class="chg"><span>1 day ${pct(p.chg1d)}</span><span>5 days ${pct(p.chg5d)}</span><span>20 days ${pct(p.chg20d)}</span><span>This year ${pct(p.chgytd)}</span></p>`
+    +(v.length>1?chart({v,aria:`${i.id} last ${v.length} daily closes, latest ${p.last}`,xl:[[0,dayText(p.dates?.[0])],[v.length-1,dayText(p.dates?.[1])]],tip:n=>`${n===v.length-1?"Latest":`${v.length-1-n} trading days back`}: ${num(v[n])}`}):"")+"</article>";
+}
+function historyCard(i){
+  const dates=D.history?.dates||[],v=D.history?.scores?.[i.id]||[];
+  const have=v.filter(isNum).length;
+  return`<article class="card">${head("Score history",info("history","score history"))}`+(have>1?chart({v,zero:true,range:[-10,10],fmt:x=>fix(x,0),aria:`Score history for ${i.id}, ${have} days`,xl:[[0,dayText(dates[0])],[dates.length-1,dayText(dates.at(-1))]],tip:n=>`${dayText(dates[n])}: ${isNum(v[n])?signed(v[n]):"no score"}`})+numbers(["Date","Score"],dates.map((d,n)=>[dayText(d),isNum(v[n])?signed(v[n]):"no score"]).slice(-14).reverse()):'<p class="muted">Not enough days stored yet.</p>')
+    +(local.w?'<p class="muted small">History was saved with the settings file’s weights, not yours.</p>':"")+"</article>";
+}
+function sideCard(id){
+  const c=byId.get(id);if(!c)return"";
+  return`<article class="card">${head(esc(c.name),chip(c))}<p><b class="${tone(c.sc)}" style="font-size:1.4rem">${isNum(c.sc)?signed(c.sc):"no score"}</b>${lowTag(c)}</p>${rail(c.sc)}
+<p class="small">${c.cot?`COT: funds ${signed(c.cot.net_pct)}% net, percentile ${fix(c.cot.pctile,0)} (${dayText(c.cot.as_of||c.cot.hist?.at(-1)?.[0])})`:"COT: no data"}<br>${c.options?`Options (${esc(c.options.etf)}): put/call ${fix(c.options.pc_oi,2)}${c.options.thin?", too thin":""} (fetched ${dayText(c.options.as_of)})`:"Options: no data"}</p>
+<p><a class="btn" href="#i/${esc(id)}">Open ${esc(id)}</a></p></article>`;
+}
+function detail(i){
+  const t=S.thresholds,at=v=>(Math.max(-10,Math.min(10,v))+10)*5;
+  const cats=CAT_ORDER.filter(c=>fits(i,c)),na=CAT_ORDER.filter(c=>applies(i,c)&&!fits(i,c));
+  const ticks=[[-10,"−10"],[t.sell,fix(t.sell,t.sell%1?1:0)],[0,"0"],[t.buy,signed(t.buy,t.buy%1?1:0)],[10,"+10"]];
+  return`<p><button type="button" id="back">‹ Back</button></p>
+<div class="wide2"><section><h1>${esc(i.id)}</h1><p class="muted">${esc(i.name)}${S.hidden.has(i.id)?" (hidden from lists)":""}</p>
+<p><span class="score-big ${tone(i.sc)}">${isNum(i.sc)?signed(i.sc):"–"}</span> ${chip(i)}${lowTag(i)}</p>
+<div class="big-rail">${rail(i.sc)}<div class="ticks" aria-hidden="true">${ticks.map(([v,l])=>`<span style="left:${at(v)}%">${l}</span>`).join("")}</div></div>
+<p class="small">Data coverage <b>${Math.round(i.cov*100)}%</b> ${info("coverage","coverage")}</p>
+<p><a class="btn" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(i.tv||i.id)}" target="_blank" rel="noopener noreferrer">Open in TradingView ↗</a></p></section>
+<div class="stack">${priceCard(i)}${historyCard(i)}</div></div>
+${head("Why this score")}${na.length?`<p class="muted small">Doesn't apply to this market: ${na.map(c=>esc(catName(c))).join(", ")}</p>`:""}<div class="stack cards">${cats.map(c=>{const v=catValue(i.factors,c);return`<article class="card"><div class="head" style="margin-top:0"><h3>${esc(catName(c))}</h3><span class="heat ${heatClass(v)}" style="padding:0 6px">${v===null?"not scored":signed(v,2)}</span></div><p class="muted small">${esc((D.categories.find(x=>x.id===c)||{}).about)}</p>${i.factors.filter(f=>f.cat===c).map(factorRow).join("")}</article>`}).join("")}</div>
+${head("How it adds up")}${arithmetic(i)}
+${i.class==="fx"?head("The two currencies")+`<div class="stack cards">${sideCard(i.base)}${sideCard(i.quote)}</div>`:""}
+<div class="stack cards" style="margin-top:12px">${cotBlock(i,"Positioning history")}${seasonBlock(i)}${optBlock(i,"Options")}${i.class==="fx"?[i.base,i.quote].map(c=>byId.get(c)).filter(Boolean).map(c=>cotBlock(c,c.id+" positioning")+optBlock(c,c.id+" options")).join(""):""}</div>`;
+}
+
+// ---------------------------------------------------------------- Settings
+function summary(){
+  const l=visible().filter(i=>i.class!=="currency"&&isNum(i.sc)),count=k=>l.filter(i=>i.lab===k).length;
+  return`Now: ${["Strong Buy","Buy","Neutral","Sell","Strong Sell"].map(k=>count(k)+" "+k).join(", ")}.`
+    +(changed()?' <span class="changed">Changed from default.</span>':" Using the settings file.");
+}
+function settingsFile(){
+  const f={...D.settings,weights:S.weights,thresholds:S.thresholds,hidden:[...S.hidden].sort()};
+  return JSON.stringify(f,null,2);
+}
+function settings(){
+  const mark=k=>k?' <span class="changed">changed</span>':"";
+  const groups=CLASSES.filter(c=>c[0]!=="all");
+  return`<h1>Settings</h1><p class="muted small">Saved on this device only. Everything recalculates at once.</p><p id="summary" aria-live="polite">${summary()}</p>
+<div class="actions"><button type="button" id="reset"${changed()?"":" disabled"}>Reset to default</button><button type="button" id="copylink">Copy link with my settings</button><button type="button" id="copyfile">Copy as settings file</button></div>
+<p id="copied" class="small" aria-live="polite"></p><textarea id="out" hidden readonly aria-label="Text to copy"></textarea>
+<div class="wide2"><section class="card"><h2>Category weights</h2><p class="muted small">How much each category counts. 0 turns it off.</p>
+${CAT_ORDER.map(c=>`<div class="slider"><label for="w-${c}">${esc(catName(c))}<span id="m-${c}">${mark(local.w&&c in local.w)}</span></label><output id="o-${c}">${S.weights[c]}</output><input type="range" id="w-${c}" data-w="${c}" min="0" max="${Math.max(50,Number(S.weights[c])||0)}" step="1" value="${Number(S.weights[c])}"></div>`).join("")}</section>
+<div class="stack"><section class="card"><h2>Label thresholds</h2><p class="muted small">Score from −10 to +10. Each must be higher than the one below it.</p>
+<div class="num">${TH.map(([k,l])=>`<label class="small">${l}<input type="number" inputmode="decimal" step="0.5" data-t="${k}" value="${Number(S.thresholds[k])}"></label>`).join("")}</div><p id="therr" class="changed small" role="alert"></p></section>
+<section class="card"><h2>Hide instruments</h2><p class="muted small">Ticked ones leave the lists.</p>${groups.map(([k,l])=>{const list=D.instruments.filter(i=>inClass(i,k));return list.length?`<details><summary>${l} (${list.filter(i=>S.hidden.has(i.id)).length} hidden)</summary><div class="checks">${list.map(i=>`<label><input type="checkbox" data-hide="${esc(i.id)}"${S.hidden.has(i.id)?" checked":""}>${esc(i.id)}</label>`).join("")}</div></details>`:""}).join("")}</section>
+<section class="card"><h2>Options reading</h2><p>Heavy call buying is read as <b>${D.settings.options_contrarian?"bearish (contrarian)":"bullish"}</b>.</p><p class="muted small">This changes the points themselves, so it is set in the settings file only: <code>options_contrarian</code> in config/settings.json on GitHub.</p></section></div></div>
+<section class="card" data-id="guide" style="margin-top:12px"><h2>How to read a score</h2>
+<p>Each factor gives points for or against. Points are averaged inside a category, categories are weighted, and the result runs from −10 to +10.</p>
+${table(["Score","Label","Plain words"],[[`${fix(S.thresholds.strong_buy)} and up`,"▲▲ Strong Buy","Most evidence points up"],[`${fix(S.thresholds.buy)} and up`,"▲ Buy","Leans up"],["Between","● Neutral","Mixed or quiet"],[`${fix(S.thresholds.sell)} and down`,"▼ Sell","Leans down"],[`${fix(S.thresholds.strong_sell)} and down`,"▼▼ Strong Sell","Most evidence points down"]].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`))}
+<p><b>Coverage</b> is the share of the weighted categories that had data. Categories no source can ever cover for a market do not count. Below ${Math.round(S.low*100)}% the label is marked "low data".</p>
+<p><b>This is analysis, not advice.</b> The score summarises public data. It is not a forecast, gives no entry or stop, and can be wrong. Decide and size trades yourself.</p></section>`;
+}
+function applyLocal(o){local=cleanSettings(o);const ok=write();recompute();return ok}
+function settingsEdit(){
+  const ok=applyLocal(local);
+  $("#summary").innerHTML=summary()+(ok?"":" This browser will not save it; use the link instead.");
+  $("#reset").disabled=!changed();
+  for(const c of CAT_ORDER)$("#m-"+c).innerHTML=local.w&&c in local.w?' <span class="changed">changed</span>':"";
+}
+function copy(text,what){
+  const show=ok=>{const o=$("#out"),m=$("#copied");if(!o)return;o.value=text;o.hidden=ok;m.textContent=ok?`${what} copied.`:`Copy did not work here. Select the text below and copy it.`;if(!ok)o.select()};
+  try{navigator.clipboard.writeText(text).then(()=>show(true),()=>show(false))}catch(e){show(false)}
+}
+const b64=s=>btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64=s=>atob(s.replace(/-/g,"+").replace(/_/g,"/"));
+let incoming=null;
+function loadScreen(code){
+  let o=null;
+  try{if(code.length<6000)o=JSON.parse(unb64(code))}catch(e){}
+  if(!o||typeof o!=="object")return`<h1>Settings link</h1><p>This link is damaged or incomplete. Nothing was changed.</p><p><a class="btn" href="#today">Go to Today</a></p>`;
+  incoming=cleanSettings(o);
+  const lines=[...Object.entries(incoming.w||{}).map(([k,v])=>`${esc(catName(k))} weight ${v}`),...Object.entries(incoming.t||{}).map(([k,v])=>`${TH.find(x=>x[0]===k)[1]} ${v}`),...(incoming.h?[`Hidden: ${incoming.h.map(esc).join(", ")||"nothing"}`]:[])];
+  return`<h1>Settings from a link</h1><p>${lines.length?"This link would set:":"This link holds the default settings."}</p><ul>${lines.map(l=>`<li>${l}</li>`).join("")}</ul><p class="muted">Applying replaces the settings saved on this device.</p><div class="actions"><button type="button" id="apply">Apply these settings</button><a class="btn" href="#today">Keep mine</a></div>`;
+}
+
+// ---------------------------------------------------------------- tooltips
+const ABOUT={
+  matrix:["Pair matrix","Every covered pair's score. Cells below the diagonal are the same pair seen from the other side.","#rankings"],
+  cot:["Positioning","What large speculators hold in futures. A percentile near 0 or 100 means crowded: the trade is popular and can reverse.","#data/cot"],
+  macro:["Macro table","Currencies are compared with each other: the top three on a reading score +1, the bottom three −1.","#data/macro"],
+  options:["Puts and calls","Put/call below 1 means more calls than puts. A wall is the price with the most open contracts.","#data/options"],
+  season:["Seasonality","How this calendar month went in the last 10 completed years. A habit, not a promise.","#data/season"],
+  history:["Score history","The score saved on each run day.","#settings/guide"],
+  coverage:["Coverage","The share of the weighted categories that apply to this market and had data. Missing ones are left out, not counted as neutral.","#data/sources"]
+};
+function tipContent(key){
+  const[kind,id]=key.split(":");
+  if(kind==="g"){const g=gaugeList().find(x=>x.id===id);return g&&`<b>${g.name}</b><br>${g.v??"No data right now."} ${g.sub}<br>${g.about}<br><span class="muted">${g.d?dated(g.d):"Source failed or is out of date."}</span><br><a href="${g.link}">View full data</a>`}
+  if(kind==="i"){const i=byId.get(id);return i&&`<b>${esc(i.name)}</b><br>${chip(i)} ${isNum(i.sc)?signed(i.sc):""}${lowTag(i)}<br>${CAT_ORDER.filter(c=>fits(i,c)).map(c=>{const v=catValue(i.factors,c);return`${esc(catName(c))}: ${v===null?"no data":signed(v,2)}`}).join("<br>")}<br><a href="#i/${esc(i.id)}">View full data</a>`}
+  const a=ABOUT[key];return a&&`<b>${a[0]}</b><br>${a[1]}<br><a href="${a[2]}">View full data</a>`;
+}
+const tip=$("#tip");let tipFor=null,tipTimer=0;
+function hideTip(){clearTimeout(tipTimer);if(tipFor?.hasAttribute("aria-expanded"))tipFor.setAttribute("aria-expanded","false");tipFor=null;tip.hidden=true}
+function showTip(el){
+  const html=tipContent(el.dataset.tip);if(!html)return;
+  hideTip();tipFor=el;tip.innerHTML=html;tip.hidden=false;
+  if(el.hasAttribute("aria-expanded"))el.setAttribute("aria-expanded","true");
+  const r=el.getBoundingClientRect(),h=tip.offsetHeight,w=tip.offsetWidth,vw=document.documentElement.clientWidth;
+  // beside the trigger when there is room, so the card never covers the next row of a list
+  const side=r.right+w+14<vw;
+  tip.style.left=(side?r.right+6:Math.max(8,Math.min(vw-w-8,r.left+r.width/2-w/2)))+"px";
+  tip.style.top=Math.max(8,side?Math.min(r.top,innerHeight-h-8):r.bottom+h+8<innerHeight?r.bottom+6:r.top-h-6)+"px";
+}
+const later=(fn,ms)=>{clearTimeout(tipTimer);tipTimer=setTimeout(fn,ms)};
+document.addEventListener("pointerover",e=>{
+  if(e.pointerType!=="mouse")return;
+  const el=e.target.closest("[data-tip]");
+  if(el)el===tipFor?clearTimeout(tipTimer):later(()=>showTip(el),350);
+  else if(e.target.closest("#tip"))clearTimeout(tipTimer);
+  else if(tipFor)later(hideTip,250);else clearTimeout(tipTimer);
+});
+document.addEventListener("focusin",e=>{
+  if(e.target.closest("#tip"))return;
+  const el=e.target.closest("a[data-tip]");
+  if(el?.matches(":focus-visible"))showTip(el);else if(tipFor&&tipFor!==e.target)hideTip();
+});
+addEventListener("scroll",()=>{if(tipFor&&!tip.matches(":focus-within"))hideTip()},{passive:true,capture:true});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&tipFor){const el=tipFor;hideTip();el.focus()}
+  // Tab from an open card's trigger goes into the card
+  else if(e.key==="Tab"&&!e.shiftKey&&tipFor&&document.activeElement===tipFor){const a=$("a",tip);if(a){e.preventDefault();a.focus()}}
+});
+
+// ---------------------------------------------------------------- router
+const ICONS={today:"M4 11 12 4l8 7v9h-5v-6H9v6H4z",rankings:"M5 20V11M12 20V4M19 20v-6",currencies:"M4 4h16v16H4zM4 10h16M10 4v16",data:"M4 6c0-3 16-3 16 0s-16 3-16 0v12c0 3 16 3 16 0V6M4 12c0 3 16 3 16 0",settings:"M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"};
+const SCREENS=["today","rankings","currencies","data","settings"];
+$("#tabs").innerHTML=SCREENS.map(s=>`<a href="#${s==="data"?"data/cot":s}" data-s="${s}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[s]}"/></svg>${s[0].toUpperCase()+s.slice(1)}</a>`).join("");
+let current="";
+const hashNow=()=>{try{return location.hash.slice(1)}catch(e){return current}};
+function go(h){
+  current=h;moved=true;
+  try{location.hash=h}catch(e){}
+  if(hashNow()!==h||lastHash!==h)render();
+}
+function render(keep){
+  if(!D)return;
+  const h=hashNow()||"today",[name,a,b]=h.split("/"),same=h===lastHash;
+  hideTip();charts=[];
+  let screen=name,html,target=null;
+  if(name==="i"&&byId.has(a)){html=detail(byId.get(a));screen=null}
+  else if(name==="load"){html=loadScreen(a||"");screen="settings"}
+  else if(name==="data"){const t=TABS.some(x=>x[0]===a)?a:"cot";html=dataScreen(t);target=b}
+  else{screen=SCREENS.includes(name)?name:"today";html={today,rankings,currencies,settings,data:()=>""}[screen]();if(name==="settings"&&a==="guide")target="guide"}
+  const view=$("#view");
+  if(!same&&lastHash)scrolls.set(lastHash,scrollY);
+  view.innerHTML=`<div class="${same||keep?"":"screen"}">${html}</div>`;
+  $$("#tabs a").forEach(x=>x.dataset.s===screen?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current"));
+  document.title=(name==="i"&&byId.has(a)?a:screen[0].toUpperCase()+screen.slice(1))+" · Global Edge";
+  drawAll();
+  if(!same){
+    if(lastHash)view.focus({preventScroll:true});
+    scrollTo(0,scrolls.get(h)||0);
+    const el=target&&$$("[data-id]",view).find(x=>x.dataset.id===target);
+    if(el){el.scrollIntoView({block:"center",inline:"nearest"});el.classList.add("flash")}
+    lastHash=h;
+  }
+}
+addEventListener("hashchange",()=>{moved=true;if(hashNow()!==lastHash)render()});
+
+// ---------------------------------------------------------------- events
+document.addEventListener("click",e=>{
+  const t=e.target.closest("a,button");
+  if(tipFor&&!e.target.closest("#tip,[data-tip]"))hideTip();
+  if(!t)return;
+  if(t.tagName==="BUTTON"&&t.dataset.tip){tipFor===t&&t.getAttribute("aria-expanded")==="true"?hideTip():showTip(t);return}
+  const href=t.getAttribute("href");
+  // handled here so in-page links also work when the page is embedded in a frame
+  if(href?.startsWith("#")&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();const h=href.slice(1);if(h===lastHash){hideTip();return}go(h);return}
+  if(t.id==="back"){moved?history.back():go(byId.get(lastHash.slice(2))?.class==="currency"?"currencies":"rankings")}
+  else if(t.id==="retry")load();
+  else if(t.dataset.cls){ui.cls=t.dataset.cls;$$("[data-cls]").forEach(x=>x.setAttribute("aria-pressed",x===t));$("#list").innerHTML=rankList()}
+  else if(t.dataset.sort){ui.dir=ui.sort===t.dataset.sort?-ui.dir:-1;ui.sort=t.dataset.sort;render(true);$(`[data-sort="${ui.sort}"]`)?.focus()}
+  else if(t.id==="dir"){ui.dir=-ui.dir;render(true);$("#dir").focus()}
+  else if(t.id==="reset"){local={};applyLocal({});render(true);$("#copied").textContent="Back to the default settings."}
+  else if(t.id==="copylink")copy(location.href.split("#")[0]+"#load/"+b64(JSON.stringify(local)),"Link");
+  else if(t.id==="copyfile")copy(settingsFile(),"Settings file");
+  else if(t.id==="apply"){applyLocal(incoming);try{history.replaceState(null,"","#settings")}catch(x){}go("settings")}
+});
+document.addEventListener("input",e=>{
+  const t=e.target;
+  if(t.id==="q"){ui.q=t.value;$("#list").innerHTML=rankList()}
+  else if(t.dataset.w){
+    const w={...S.weights,[t.dataset.w]:Number(t.value)};
+    if(!Object.values(w).some(v=>v>0)){t.value=S.weights[t.dataset.w];return}
+    local.w=w;$("#o-"+t.dataset.w).textContent=t.value;settingsEdit();
+  }
+});
+document.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.id==="sort"){ui.sort=t.value;ui.dir=-1;render(true);$("#sort").focus()}
+  else if(t.id==="high"){ui.high=t.checked;render(true);$("#high").focus()}
+  else if(t.dataset.t){
+    const th={...S.thresholds};for(const x of $$("[data-t]"))th[x.dataset.t]=x.value===""?NaN:Number(x.value);
+    const good=Object.values(th).every(v=>isNum(v)&&Math.abs(v)<=1000)&&orderedTh(th);
+    $("#therr").textContent=good?"":"Not applied: each box must hold a number lower than the one before it.";
+    if(good){local.t=th;settingsEdit()}
+  }else if(t.dataset.hide){
+    const h=new Set(S.hidden);t.checked?h.add(t.dataset.hide):h.delete(t.dataset.hide);
+    local.h=[...h];settingsEdit();
+    const d=t.closest("details"),n=$$("input:checked",d).length,s=$("summary",d);s.textContent=s.textContent.replace(/\d+ hidden/,n+" hidden");
+  }
+});
+let resizeTimer=0,wasWide=wide();
+addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{
+  if(wide()!==wasWide){wasWide=wide();if(lastHash==="rankings")render(true)}
+  drawAll();
+},150)});
+
+// ---------------------------------------------------------------- load
+function banners(){
+  if(!D)return;
+  const gen=Date.parse(D.generated),out=[];
+  if(D.sample)out.push('<div class="banner sample">SAMPLE DATA. Every number here is made up. Do not trade on it.</div>');
+  if(fromCache)out.push(`<div class="banner">Could not reach the network. This is the last copy, collected ${sinceText(Date.now()-gen)}.</div>`);
+  if(!D.sample&&weekdayHours(gen,Date.now())>30)out.push(`<div class="banner">The data is old: collected ${sinceText(Date.now()-gen)}. Check the Actions tab on GitHub before relying on it.</div>`);
+  $("#banners").innerHTML=out.join("");
+  $("#when").textContent=isNaN(gen)?"":"Data "+dayFmt(gen)+", "+timeFmt(gen);
+}
+function use(data){
+  if(!data||!Array.isArray(data.instruments)||!data.settings||!data.settings.weights)throw new Error("shape");
+  for(const k of["sources","calendar","categories"])data[k]??=[];
+  data.us??={series:[]};data.macro??={areas:[],rows:[]};
+  D=data;byId=new Map(D.instruments.map(i=>[i.id,i]));
+  local=cleanSettings(read());recompute();banners();
+}
+let loading=false;
+async function load(quiet){
+  if(loading)return;loading=true;
+  try{
+    if(window.__DATA__)use(window.__DATA__);
+    else{
+      const r=await fetch("data.json",{cache:"no-store"});
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      fromCache=r.headers.has("x-ge-cached");
+      use(await r.json());
+    }
+    loadedAt=Date.now();
+    // a quiet refresh must not yank the screen away from someone who is typing or dragging
+    if(!quiet||!/^(settings|load)/.test(lastHash))render(quiet);
+  }catch(e){
+    if(!D)$("#view").innerHTML='<h1>No data yet</h1><p>The data could not be loaded and there is no saved copy on this device. Check your connection, or run “Update dashboard” in the Actions tab on GitHub.</p><p><button type="button" id="retry">Try again</button></p>';
+  }
+  loading=false;
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(Date.now()-loadedAt>6e5)load(true);else banners()}});
+load();
+if(!window.__DATA__&&"serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "_help": "Edit on github.com, then commit. weights: how much each category counts. thresholds: score needed for each label (-10 to +10). low_data_coverage: below this share of data a label is marked 'low data' (0 to 1). options_contrarian: true reads heavy call buying as bearish. hidden: ids to hide, for example [\"NZDCHF\", \"PALLADIUM\"]. A bad value is ignored and the default is used.",
+  "weights": {
+    "technical": 25,
+    "positioning": 20,
+    "retail": 10,
+    "options": 10,
+    "growth": 10,
+    "rates": 20,
+    "seasonality": 5,
+    "risk": 10
+  },
+  "thresholds": {
+    "strong_buy": 5,
+    "buy": 2,
+    "sell": -2,
+    "strong_sell": -5
+  },
+  "low_data_coverage": 0.6,
+  "options_contrarian": false,
+  "hidden": []
+}

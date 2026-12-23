@@ -1,0 +1,73 @@
+name: Update dashboard
+
+on:
+  schedule:
+    # UTC, odd minutes. Four times on weekdays, once on Saturday (after the Friday CFTC report).
+    - cron: "17 1,8,13,22 * * 1-5"
+    - cron: "43 3 * * 6"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["state/**"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }} # newest state/, also for a run that waited in the queue
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Collect and score
+        run: python -m collector.run
+        env:
+          MYFXBOOK_EMAIL: ${{ secrets.MYFXBOOK_EMAIL }}
+          MYFXBOOK_PASSWORD: ${{ secrets.MYFXBOOK_PASSWORD }}
+
+      - name: Save state
+        id: save
+        continue-on-error: true # a clash here must not stop the page updating; it is reported below
+        run: |
+          git add state/
+          if git diff --cached --quiet; then
+            echo "state unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "state: $(date -u +'%F %H:%M') UTC"
+          git pull --rebase
+          git push
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Report a failed state save
+        if: steps.save.outcome == 'failure'
+        run: |
+          echo "::error::The page was updated but state/ could not be committed."
+          exit 1
