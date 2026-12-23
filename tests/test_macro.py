@@ -160,16 +160,18 @@ def test_answers_with_less_keep_the_stored_rows(tmp_path, monkeypatch):
         fakes.install(monkeypatch, router=without(keep))
         _, doc = go(root, days=1)
         assert newest(area, measure) == "2026-10" and factor(doc, area, fid) == factor(good, area, fid)
-        assert (status(doc)["oecd"], status(doc)["eurostat"]) == ("stale", "ok")
+        assert (status(doc)["oecd"], status(doc)["eurostat"]) == ("partial", "ok")
+        note = next(x["note"] for x in doc["sources"] if x["id"] == "oecd")
+        assert "Not in the latest answer" in note and area in note and "Fetch failed" not in note
 
     def shorter(url, **kw):
         return fakes.Response(eurostat_cpi((3.8, 4.0, None))) if "ei_cphi_m" in url else fakes.web(url, **kw)
 
     fakes.install(monkeypatch, router=shorter)
     _, doc = go(root, days=1)
-    assert newest("EUR", "CP") == "2026-11" and (status(doc)["oecd"], status(doc)["eurostat"]) == ("ok", "stale")
+    assert newest("EUR", "CP") == "2026-11" and (status(doc)["oecd"], status(doc)["eurostat"]) == ("ok", "partial")
     # rows past the limit are kept but neither scored nor called a stored copy in use
     fakes.install(monkeypatch, router=without(lambda r: r["MEASURE"] != "TOVM"))
     for day, used in ((date(2027, 2, 28), {"oecd"}), (date(2027, 3, 1), set())):
         out, stored, _ = run.macro(root / "state", day)
-        assert out["USD"]["TOVM"]["M"][-1][0] == "2026-10" and stored == used
+        assert out["USD"]["TOVM"]["M"][-1][0] == "2026-10" and set(stored) == used

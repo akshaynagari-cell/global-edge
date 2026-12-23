@@ -259,11 +259,15 @@ EXTRA_MACRO = [("oecd", "oecd cpi", sources.fetch_oecd_cpi, [("JPY", "CP"), ("CH
                ("eurostat", "eurostat unemployment", sources.fetch_eurostat_unemp, [("EUR", "UNEMP")])]
 
 
+MEASURE_NAMES = {"B1GQ_Q": "GDP", "TOVM": "retail sales", "UNEMP": "unemployment", "CP": "inflation",
+                 "IR3TIB": "3-month rate", "IRSTCI": "overnight rate", "IRLT": "10-year yield"}
+
+
 def macro(state, today):
-    """(macro readings, ids of the sources that had to use a stored copy, whether anything new arrived)."""
+    """(macro readings, {source id: [what came from the stored copy]}, whether anything new arrived)."""
     old = stored(state, "oecd.json", "data", _check_oecd, {})
     main_call = attempt("oecd", lambda: sources.fetch_oecd(today)) or {}
-    out, used, fetched_any = {}, set(), bool(main_call)
+    out, used, fetched_any = {}, {}, bool(main_call)
 
     def newest(freqs):
         return max((period_end(rows[-1][0]) for rows in freqs.values() if rows), default=date.min)
@@ -275,7 +279,7 @@ def macro(state, today):
             if last and (not fresh or newest(last) > newest(fresh)):
                 out.setdefault(area, {})[measure] = last
                 if not new or scoring.pick_series(out, area, measure, today):  # rows too old to use don't count
-                    used.add(sid)
+                    used.setdefault(sid, []).append(f"{area} {MEASURE_NAMES[measure]}")
             elif fresh:
                 out.setdefault(area, {})[measure] = fresh
 
@@ -322,8 +326,9 @@ def collect(state, today, env):
     def save(filename, **content):
         files[filename] = json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
 
-    def add(sid, *args, **kw):
-        entry = source_entry(sid, *args, today=today, lacks=gaps(data, today).get(sid, ""), **kw)
+    def add(sid, *args, kept="", **kw):
+        lacks = f"{gaps(data, today).get(sid, '')} {kept}".strip()
+        entry = source_entry(sid, *args, today=today, lacks=lacks, **kw)
         why = ", ".join(f"{k}: {v}" for k, v in sources.WHY.items() if k.split()[0] == sid)
         if why:
             entry["note"] = f"{entry['note']} Error ({why}).".strip()
@@ -354,10 +359,13 @@ def collect(state, today, env):
     for sid, name, url, limit in (
             ("oecd", "OECD economic data", "https://data-explorer.oecd.org", LIMITS["Q"]),
             ("eurostat", "Eurostat", "https://ec.europa.eu/eurostat", LIMITS["M"])):
-        add(sid, name, url, sid not in stored_used,
+        failed_call = any(k.split()[0] == sid for k in sources.WHY)
+        kept = ", ".join(sorted(stored_used.get(sid, [])))
+        add(sid, name, url, not (kept and failed_call),
             newest_of(period_end(rows[-1][0]).isoformat()
                       for area, m in data["oecd"].items() for measure, f in m.items() for rows in f.values()
-                      if rows and scoring.macro_source(area, measure).lower() == sid), limit)
+                      if rows and scoring.macro_source(area, measure).lower() == sid), limit,
+            kept=f"Not in the latest answer, so the stored figures are used: {kept}." if kept and not failed_call else "")
 
     old = stored(state, "fred.json", "data", _check_fred, {})
     new, failed = attempt("fred", lambda: sources.fetch_fred(today)) or ({}, sources.FRED_DAILY + sources.FRED_MONTHLY)
