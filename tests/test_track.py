@@ -275,3 +275,23 @@ def test_failure_reason_in_the_note_without_the_url(tmp_path, monkeypatch, caplo
     notes = {s["id"]: s["note"] for s in doc["sources"]}
     assert "Error (oecd: ConnectionError)." in notes["oecd"] and "Error (fng: HTTP 503)." in notes["fng"]
     assert "hunter2" not in caplog.text + json.dumps(doc["sources"])
+
+
+def test_tokyo_trades_on_25_december():
+    xmas, monday = pd.Timestamp(2026, 12, 25), date(2026, 12, 28)
+    series = pd.Series(100.0, index=pd.bdate_range(end=xmas, periods=30))
+    series[xmas] = NAN
+    q = quote("2026-12-28 05:00", 103.0, 102.0, "^N225", offset=32400)
+    tokyo = sources.settle(series, q, monday, False, track.holidays("JP225"))[0]
+    assert tokyo[xmas] == 102.0
+    assert xmas not in sources.settle(series, q, monday, False, track.holidays("SPX"))[0].index
+    assert sources.lost_closes(series, series.dropna(), None, date(2026, 12, 30), False, track.holidays("JP225"))
+
+
+def test_no_call_is_invented_when_old_days_are_dropped():
+    settings = {**DEFAULTS}
+    days = {"2027-01-04": {"EURUSD": 3.0, "GBPUSD": 3.0}, "2027-01-05": {"EURUSD": 3.0, "GBPUSD": 3.0},
+            "2027-01-06": {"EURUSD": -3.0, "GBPUSD": 3.0}}
+    extra = {"coverage": {"2027-01-04": {"EURUSD": 1.0, "GBPUSD": 0.3}}, "rules": {}, "start": "2026-01-01"}
+    made = [(c["id"], c["side"], c["day"]) for c in track.calls(days, extra, settings)[0]]
+    assert made == [("EURUSD", -1, "2027-01-06")]  # GBPUSD was low data on the oldest day kept: no new call

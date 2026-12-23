@@ -194,7 +194,7 @@ def fetch_quotes(keys, budget=90, pause=0.3):
 SAME_CLOSE = 0.0002  # quotes are rounded to the exchange's decimals, bars are not
 
 
-def settle(series, quote, today, every_day):
+def settle(series, quote, today, every_day, holidays=FIXED_HOLIDAYS):
     """(closes without holes at the end, the quote or None, whether the last completed close is still unknown).
 
     Yahoo sometimes lists the last session or two without a close. The quote knows them: its previous close
@@ -204,7 +204,7 @@ def settle(series, quote, today, every_day):
     good, today = series.dropna(), pd.Timestamp(today)
 
     def shut(d):
-        return not every_day and (d.month, d.day) in FIXED_HOLIDAYS
+        return not every_day and (d.month, d.day) in holidays
 
     if quote and quote["day"] < good.index[-1]:
         quote = None  # older than the bars
@@ -228,13 +228,13 @@ def settle(series, quote, today, every_day):
     return good.sort_index(), quote, unknown
 
 
-def lost_closes(series, settled, quote, today, every_day):
+def lost_closes(series, settled, quote, today, every_day, holidays=FIXED_HOLIDAYS):
     """Whether a recent session has no close and never will: the quote only reaches back one session."""
     last = (quote["day"] if quote else pd.Timestamp(today)) - pd.Timedelta(days=1)
-    while not every_day and (last.day_of_week > 4 or (last.month, last.day) in FIXED_HOLIDAYS):
+    while not every_day and (last.day_of_week > 4 or (last.month, last.day) in holidays):
         last -= pd.Timedelta(days=1)
     recent = series.iloc[-25:]
-    return any(d < last and d not in settled.index and (every_day or (d.month, d.day) not in FIXED_HOLIDAYS)
+    return any(d < last and d not in settled.index and (every_day or (d.month, d.day) not in holidays)
                for d in recent.index[recent.isna()])
 
 

@@ -17,7 +17,11 @@ ENOUGH = 30
 # joined futures contracts jump at each switch, so these are measured on a fund instead
 FUNDS = {"XAUUSD": "GLD", "XAGUSD": "SLV", "COPPER": "CPER", "PLATINUM": "PPLT", "PALLADIUM": "PALL",
          "USOIL": "USO", "UKOIL": "BNO", "NATGAS": "UNG", "US10Y": "TLT"}
-FIXED_HOLIDAYS = ((12, 25), (1, 1))  # no market but crypto has a session then
+FIXED_HOLIDAYS = ((12, 25), (1, 1))  # no market but crypto has a session then, except Tokyo on 25 December
+
+
+def holidays(iid):
+    return ((1, 1),) if iid == "JP225" else FIXED_HOLIDAYS
 
 
 def fingerprint(settings):
@@ -75,7 +79,7 @@ def calls(history, extra, settings):
             if iid not in PRICE_SYMBOLS or extra["coverage"].get(d, {}).get(iid, 1) < low:
                 continue  # low data: neither makes nor ends a call
             new = 1 if score >= buy else -1 if score <= sell else 0
-            if new and new != side.get(iid) and d != baseline:
+            if new and new != side.get(iid) and (baseline is None or iid in side):
                 out.append({"id": iid, "side": new, "day": d, "era": len(eras) - 1})
             side[iid] = new
     return out, eras
@@ -123,7 +127,7 @@ def due(iid, day, entry, today):
     left, d = HORIZONS[0] + (0 if entry else 1), entry or day
     while left:
         d += timedelta(days=1)
-        if crypto or (d.weekday() < 5 and (d.month, d.day) not in FIXED_HOLIDAYS):
+        if crypto or (d.weekday() < 5 and (d.month, d.day) not in holidays(iid)):
             left -= 1
     return max(d + timedelta(days=1), today)
 

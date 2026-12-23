@@ -313,9 +313,10 @@ def collect(state, today, env):
         crypto = BY_ID.get(k, {}).get("class") == "crypto"
         s = s[(s.index <= today.isoformat()) & (crypto | (s.index.day_of_week < 5))]
         if s.notna().any():
-            prices[k], quotes[k], unknown = sources.settle(s, found.get(k), today, crypto)
+            prices[k], quotes[k], unknown = sources.settle(s, found.get(k), today, crypto, track.holidays(k))
             price_gaps += [k] if unknown else []
-            if k in BY_ID and sources.lost_closes(s, prices[k], quotes[k], today, crypto):
+            if k in BY_ID and sources.lost_closes(s, prices[k], quotes[k], today, crypto,
+                                                       track.holidays(k)):
                 lost.append(BY_ID[k]["name"])
     have = fresh_price_count(prices, today)
     if have * 2 < len(PRICE_SYMBOLS):
