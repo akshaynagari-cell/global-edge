@@ -82,28 +82,28 @@ def number(x):
 # ---------------------------------------------------------------- prices
 
 def extract_closes(frame, symbol):
-    """Close series for one symbol out of a yfinance download, whichever way the columns are stacked."""
+    """Close series for one symbol out of a yfinance download, whichever way the columns are stacked.
+    NaN = Yahoo lists the session but gives no close; a day it doesn't list at all is left out."""
     if frame is None or len(frame) == 0:
         return None
-    cols = frame.columns
-    if isinstance(cols, pd.MultiIndex):
-        if ("Close", symbol) in cols:
-            s = frame[("Close", symbol)]
-        elif (symbol, "Close") in cols:
-            s = frame[(symbol, "Close")]
-        else:
-            return None
-    elif "Close" in cols:
-        s = frame["Close"]
-    else:
+
+    def column(name):
+        for key in ((name, symbol), (symbol, name)) if isinstance(frame.columns, pd.MultiIndex) else (name,):
+            if key in frame.columns:
+                return frame[key]
         return None
-    return clean_series(s)
+
+    s, volume = column("Close"), column("Volume")
+    if s is None:
+        return None
+    # the download lines all symbols up on one calendar: only a day the symbol really has got a volume
+    return clean_series(s[s.notna() | volume.notna()] if volume is not None else s.dropna())
 
 
 def clean_series(s):
-    s = pd.to_numeric(s, errors="coerce").dropna()
-    s = s[s > 0]  # also drops WTI's negative print of April 2020, which would break % returns
-    if len(s) == 0:
+    s = pd.to_numeric(s, errors="coerce")
+    s = s.where(s > 0)  # WTI's negative print of April 2020 would break % returns
+    if s.notna().sum() == 0:
         return None
     index = pd.DatetimeIndex(s.index)
     if index.tz is not None:
@@ -113,7 +113,7 @@ def clean_series(s):
 
 
 def download_prices(today, rounds=3):
-    """{instrument id: close series}. Symbols that fail are retried together, then given up on."""
+    """{instrument id: close series, see extract_closes}. Symbols that fail are retried together, then given up on."""
     import yfinance as yf
     wanted = dict(PRICE_SYMBOLS, VIX="^VIX")
     out = {}
@@ -125,7 +125,8 @@ def download_prices(today, rounds=3):
             time.sleep(5 * attempt)
         try:
             frame = yf.download(sorted(set(missing.values())), start=(today - timedelta(days=11 * 366)).isoformat(),
-                                interval="1d", auto_adjust=True, progress=False, threads=True, timeout=15)
+                                interval="1d", auto_adjust=True, keepna=True, progress=False, threads=True,
+                                timeout=15)
         except Exception as e:  # yfinance raises many types
             log.warning("prices: download failed (%s)", type(e).__name__)
             continue
@@ -134,6 +135,80 @@ def download_prices(today, rounds=3):
             if s is not None:
                 out[key] = s
     return out
+
+
+def parse_quote(meta, symbol):
+    """{day, price, prev, chg}: the latest quote, the session it belongs to, the close before it, the change in %."""
+    price, prev, offset, chg = (number(meta.get(k)) for k in (
+        "regularMarketPrice", "chartPreviousClose", "gmtoffset", "regularMarketChangePercent"))
+    when = meta.get("regularMarketTime")  # seconds; yfinance turns them into a Timestamp
+    if not price or not prev or price < 0 or prev < 0 or offset is None or when is None:
+        raise ValueError("no usable quote")
+    when = when if isinstance(when, pd.Timestamp) else pd.Timestamp(when, unit="s", tz="UTC")
+    if symbol.endswith("=F") or symbol == "DX-Y.NYB":  # from 18:00 New York time it is the next day's session
+        local = when.tz_convert("America/New_York") + pd.Timedelta(hours=6)
+    else:
+        local = when.tz_convert("UTC") + pd.Timedelta(seconds=offset)
+    return {"day": local.tz_localize(None).normalize(), "price": price, "prev": prev,
+            "chg": 100 * (price / prev - 1) if chg is None else chg}
+
+
+def fetch_quotes(keys, budget=90, pause=0.3):
+    """{instrument id: quote}. One small call each, tried twice; a symbol that fails is left out."""
+    import yfinance as yf
+    symbols = dict(PRICE_SYMBOLS, VIX="^VIX")
+    out, stop, in_a_row = {}, time.monotonic() + budget, 0
+    for key in sorted(keys, key=lambda k: symbols[k].endswith("=X")):  # FX last: it needs them least
+        if time.monotonic() > min(stop, DEADLINE[0]) or in_a_row >= 4:
+            log.warning("quotes: gave up with %d of %d", len(out), len(keys))
+            break
+        for attempt in range(2):
+            time.sleep(pause if not attempt else 2)
+            try:
+                ticker = yf.Ticker(symbols[key])
+                ticker.history(period="1d", timeout=10)
+                # range=1d only: over a longer range chartPreviousClose is the close before that range
+                out[key] = parse_quote(ticker.history_metadata, symbols[key])
+                in_a_row = 0
+                break
+            except Exception as e:  # yfinance raises many types
+                error = type(e).__name__
+        else:
+            log.warning("quote %s: %s", symbols[key], error)
+            in_a_row += 1
+    return out
+
+
+SAME_CLOSE = 0.0002  # quotes are rounded to the exchange's decimals, bars are not
+
+
+def settle(series, quote, today, every_day):
+    """(closes without holes at the end, the quote or None, whether the last completed close is still unknown).
+
+    Yahoo sometimes lists the last session or two without a close. The quote knows them: its previous close
+    belongs to the session before its own day, its price to its own day. A real close is never replaced.
+    every_day: this market has no weekends (crypto).
+    """
+    good, today = series.dropna(), pd.Timestamp(today)
+    if quote and quote["day"] < good.index[-1]:
+        quote = None  # older than the bars
+    if not quote:
+        blank = series.index[series.isna()]
+        return good, None, bool(((blank < today) & (blank > good.index[-2:][0])).any())
+    day, unknown = quote["day"], False
+    before = good[good.index < day]
+    if len(before):
+        between = pd.date_range(before.index[-1], day, freq="D" if every_day else "B", inclusive="neither")
+        # nothing happened between them if the previous close is the close we have: a holiday
+        if len(between) and abs(quote["prev"] / before.iloc[-1] - 1) > SAME_CLOSE:
+            blank = between[between.isin(series.index)]
+            if len(blank) or len(between) == 1:
+                good[(blank if len(blank) else between)[-1]] = quote["prev"]
+            else:
+                unknown = True  # several days missing and no telling which of them traded
+    if day <= today and day not in good.index and (every_day or day.day_of_week < 5):
+        good[day] = quote["price"]
+    return good.sort_index(), quote, unknown
 
 
 # ---------------------------------------------------------------- CFTC positioning
@@ -327,7 +402,7 @@ def fetch_fred(today):
 # ---------------------------------------------------------------- options
 
 def summarise_options(chains, spot, today):
-    """chains: [(calls frame, puts frame)] with strike, openInterest, volume."""
+    """chains: [(calls frame, puts frame)] with strike, openInterest, volume. Walls: strikes near the price only."""
     totals = {}
     for side, frames in (("call", [c for c, _ in chains]), ("put", [p for _, p in chains])):
         frame = pd.concat(frames)
@@ -335,7 +410,8 @@ def summarise_options(chains, spot, today):
         totals[side + "_oi"] = int(oi.sum())
         totals[side + "_vol"] = int(frame["volume"].fillna(0).sum())
         by_strike = oi.groupby(frame["strike"]).sum()
-        totals[side + "_wall"] = float(by_strike.idxmax()) if by_strike.sum() > 0 else None
+        near = by_strike[abs(by_strike.index - spot) <= 0.25 * spot] if spot else by_strike[:0]
+        totals[side + "_wall"] = float(near.idxmax()) if near.sum() > 0 else None
     call_oi, put_oi = totals["call_oi"], totals["put_oi"]
     if call_oi + put_oi == 0:  # Yahoo sometimes serves zeros outside market hours
         raise ValueError("options: no open interest reported")

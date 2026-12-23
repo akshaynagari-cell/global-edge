@@ -5,7 +5,8 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
-from collector import sample, scoring
+from collector import run, sample, scoring
+from collector.instruments import ETFS
 from collector.scoring import DEFAULTS
 
 from .fakes import TODAY
@@ -27,6 +28,11 @@ def cot(long_then, long_now, small_now=50):
 def opt(pc):
     return {"pc_oi": pc, "pc_vol": pc, "call_oi": 5000, "put_oi": int(5000 * pc), "call_wall": 1.0, "put_wall": 1.0,
             "spot": 1.0, "thin": False, "as_of": str(TODAY)}
+
+
+def put_call_days(*etfs, n=20):
+    """n earlier days that average 1.0: 0.5 today is unusually low, 1.5 unusually high."""
+    return {e: {str(TODAY - timedelta(days=d)): 1.0 for d in range(1, n + 1)} for e in etfs}
 
 
 def monthly(values):
@@ -53,7 +59,7 @@ def test_currency_and_pair_by_hand():
                    "IRSTCI": monthly([3 * level] * 4), "UNEMP": monthly([5, 5, 5, 5 + 0.1 * n]),
                    "IRLT": monthly([3, 3, 3, 3 - 0.1 * n])}
     got = by_id({"prices": prices, "oecd": oecd, "cot": {"099741": cot(70, 70), "098662": cot(30, 30)},
-                 "options": {"FXE": opt(0.5), "UUP": opt(1.5)}})
+                 "options": {"FXE": opt(0.5), "UUP": opt(1.5)}, "opt_hist": put_call_days("FXE", "UUP")})
 
     eur, usd, pair = got["EUR"], got["USD"], got["EURUSD"]
     assert points(eur) == {"technical.trend": 2, "technical.momentum": 1, "seasonality.month": 1,
@@ -91,6 +97,7 @@ def market_data():
     block = cot(60, 70, small_now=90)  # net +40% (from +20%), small traders at their most long
     return {"prices": {"XAUUSD": rising, "SPX": rising, "GER40": rising, "DXY": rising},
             "cot": {"088691": block, "13874A": block}, "options": {"GLD": opt(0.5), "SPY": opt(0.5)},
+            "opt_hist": put_call_days("GLD", "SPY"),
             "oecd": {"USD": macro, "EUR": {k: macro[k] for k in ("CP", "IRLT")}}, "fred": fred,
             "gpr": [[str(TODAY - timedelta(days=d)), 100 + (700 - d)] for d in range(700, 0, -1)]}
 
@@ -180,8 +187,9 @@ def test_freshness_limits():
     for days, ok in ((5, True), (6, False)):
         series = trend(0.001)[:pd.Timestamp(ago(days))]
         assert (scoring.technicals(series, TODAY)[0]["points"] is not None) == ok, days
+    old = {ago(d): 1.0 for d in range(8, 28)}
     for days, ok in ((7, True), (8, False)):
-        assert (scoring.options_factor("GLD", {**opt(1), "as_of": ago(days)}, {}, TODAY, False)["points"]
+        assert (scoring.options_factor("GLD", {**opt(1), "as_of": ago(days)}, old, TODAY, False)["points"]
                 is not None) == ok
     for days, ok in ((21, True), (22, False)):
         assert (scoring.gpr_factor([[ago(days), 1.0]], TODAY)["points"] is not None) == ok
@@ -210,9 +218,37 @@ def test_todays_partial_bar_is_shown_but_not_scored():
 
 
 def test_options_history_and_contrarian():
-    past = {str(TODAY - timedelta(days=d)): 1.0 for d in range(1, 21)}
+    past = put_call_days("GLD")["GLD"]
     f = scoring.options_factor("GLD", opt(0.9), past, TODAY, False)
     assert f["points"] == 1 and "percentile" in f["value"]
     assert scoring.options_factor("GLD", opt(1.0), past, TODAY, False)["points"] == 0  # no change, no signal
     assert scoring.options_factor("GLD", opt(0.9), past, TODAY, True)["points"] == -1
     assert scoring.options_factor("GLD", {**opt(0.5), "thin": True}, {}, TODAY, False)["points"] is None
+
+
+def test_options_not_scored_before_20_days():
+    data = market_data()
+    data["opt_hist"] = {**put_call_days("GLD", n=19), "SPY": {str(TODAY): 0.5}}  # today's own reading is no history
+    got = by_id({**data, "options": {**data["options"], "UUP": opt(0.26)}})
+    for iid, text in (("XAUUSD", "Put/call 0.50, collecting history: 19 of 20 days"),
+                      ("SPX", "Put/call 0.50, collecting history: 0 of 20 days")):
+        f = next(f for f in got[iid]["factors"] if f["id"] == "options.pc")
+        assert (f["points"], f["value"], f.get("na")) == (None, text, None)
+        assert got[iid]["options"]["pc_oi"] == 0.5 and got[iid]["options"]["call_wall"] == 1.0
+    assert got["XAUUSD"]["coverage"] == round(100 / 110, 3) and got["SPX"]["coverage"] == 0.9
+    assert "options" not in run.gaps({"options": {e: opt(1) for e in ETFS}, "opt_hist": {}}, TODAY)
+
+
+def test_unusual_positioning_says_what_is_unusual():
+    flat = lambda long, n: [[str(TODAY - timedelta(days=8 + 7 * w)), long, 100 - long, 50, 50] for w in range(n, 0, -1)]
+    for before, now, words, side in (
+            (55, 60, "unusually long", "buy"), (35, 40, "unusually lightly short", "sell"),
+            (45, 40, "unusually short", "sell"), (65, 60, "unusually lightly long", "buy")):
+        block = scoring.cot_block(flat(before, 60) + [[str(TODAY - timedelta(days=8)), now, 100 - now, 50, 50]], TODAY)
+        assert block["crowded"] == words
+        end = "(99th percentile)." if now > before else "(1st percentile)."
+        assert scoring.positioning(block, TODAY, "")[0]["why"] == \
+            f"Large speculators are on the {side} side. {words.capitalize()} compared with the last 3 years {end}"
+    assert scoring.cot_block(cot(50, 50), TODAY)["crowded"] is None
+    assert [scoring.unusual(-1, p) for p in (89.9, 90, 10, 10.1, None)] == \
+        [None, "unusually lightly short", "unusually short", None, None]

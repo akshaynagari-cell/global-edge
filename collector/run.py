@@ -215,6 +215,7 @@ def gaps(data, today):
             out[sid] = f"{out.get(sid, '')} No {what} for {who}.".strip()
 
     prices = data.get("prices") or {}
+    lack("prices", "close for the last session", names(i for i in PRICE_SYMBOLS if i in data.get("price_gaps", ())))
     lack("prices", "recent price", names(
         i for i in PRICE_SYMBOLS
         if i not in prices or age(prices[i].index[-1].date().isoformat(), today) > LIMITS["price"]))
@@ -262,26 +263,33 @@ EXTRA_MACRO = [("oecd", "oecd cpi", sources.fetch_oecd_cpi, [("JPY", "CP"), ("CH
 def macro(state, today):
     """(macro readings, ids of the sources that had to use a stored copy, whether anything new arrived)."""
     old = stored(state, "oecd.json", "data", _check_oecd, {})
-    main_call = attempt("oecd", lambda: sources.fetch_oecd(today))
-    out = {area: dict(m) for area, m in (old if main_call is None else main_call).items()}
-    used = {"oecd"} if main_call is None and old else set()
-    fetched_any = main_call is not None
+    main_call = attempt("oecd", lambda: sources.fetch_oecd(today)) or {}
+    out, used, fetched_any = {}, set(), bool(main_call)
 
     def newest(freqs):
         return max((period_end(rows[-1][0]) for rows in freqs.values() if rows), default=date.min)
 
-    for sid, name, fetch, supplies in EXTRA_MACRO:
-        new = attempt(name, lambda: fetch(today)) or {}
-        fetched_any = fetched_any or bool(new)
+    def merge(sid, new, supplies):
         for area, measure in supplies:
             fresh, last = new.get(area, {}).get(measure), old.get(area, {}).get(measure)
             # the stored rows stay when the call failed, or came back with less than we had
             if last and (not fresh or newest(last) > newest(fresh)):
                 out.setdefault(area, {})[measure] = last
-                used.add(sid)
+                if not new or scoring.pick_series(out, area, measure, today):  # rows too old to use don't count
+                    used.add(sid)
             elif fresh:
                 out.setdefault(area, {})[measure] = fresh
+
+    def pairs(d):
+        return {(area, measure) for area in d for measure in d[area]}
+
+    merge("oecd", main_call, pairs(main_call) | pairs(old) - {p for *_, supplies in EXTRA_MACRO for p in supplies})
+    for sid, name, fetch, supplies in EXTRA_MACRO:
+        new = attempt(name, lambda: fetch(today)) or {}
+        fetched_any = fetched_any or bool(new)
+        merge(sid, new, supplies)
     return out, used, fetched_any
+
 
 def fresh_price_count(prices, today):
     return sum(1 for i in PRICE_SYMBOLS
@@ -290,17 +298,21 @@ def fresh_price_count(prices, today):
 
 def collect(state, today, env):
     """Returns (data for scoring, source list, state files to write), or None if prices are too poor."""
-    prices = attempt("prices", lambda: sources.download_prices(today)) or {}
-    prices = {k: s[s.index <= today.isoformat()] for k, s in prices.items()}
-    prices = {k: (s if BY_ID.get(k, {}).get("class") == "crypto" else s[s.index.day_of_week < 5])
-              for k, s in prices.items()}
-    prices = {k: s for k, s in prices.items() if len(s)}
+    bars = attempt("prices", lambda: sources.download_prices(today)) or {}
+    found = attempt("quotes", lambda: sources.fetch_quotes(bars)) or {}
+    prices, quotes, price_gaps = {}, {}, []
+    for k, s in bars.items():
+        crypto = BY_ID.get(k, {}).get("class") == "crypto"
+        s = s[(s.index <= today.isoformat()) & (crypto | (s.index.day_of_week < 5))]
+        if s.notna().any():
+            prices[k], quotes[k], unknown = sources.settle(s, found.get(k), today, crypto)
+            price_gaps += [k] if unknown else []
     have = fresh_price_count(prices, today)
     if have * 2 < len(PRICE_SYMBOLS):
         log.error("prices for only %d of %d instruments: nothing written, the last page stays live",
                   have, len(PRICE_SYMBOLS))
         return None
-    data, listing, files = {"prices": prices}, [], {}
+    data, listing, files = {"prices": prices, "quotes": quotes, "price_gaps": price_gaps}, [], {}
     now = today.isoformat()
 
     def save(filename, **content):
@@ -310,7 +322,9 @@ def collect(state, today, env):
         listing.append(source_entry(sid, *args, today=today, lacks=gaps(data, today).get(sid, ""), **kw))
 
     add("prices", "Prices (Yahoo Finance)", "https://finance.yahoo.com", True,
-        newest_of(s.index[-1].date().isoformat() for s in prices.values()), LIMITS["price"])
+        newest_of(s.index[-1].date().isoformat() for s in prices.values()), LIMITS["price"],
+        note=f"No live quote for {n} markets: their daily closes are used."
+        if (n := sum(q is None for q in quotes.values())) else "")
 
     def simple(name, filename, check, fetch):
         """A source kept as one block: the new one, else the stored one."""

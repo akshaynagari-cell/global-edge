@@ -465,7 +465,7 @@ function dataScreen(tab){
 function dCot(){
   const rows=visible().filter(i=>i.cot).sort((a,b)=>(b.cot.net_pct??-999)-(a.cot.net_pct??-999));
   return`${head("Large speculators in futures",info("cot","positioning"))}<p class="muted small">CFTC weekly report. Net % is longs minus shorts over their total.</p>`
-    +(rows.length?scroller("Positioning",table(["Market","Net %","3-year percentile","4-week change","Crowded","Report date"],rows.map(i=>{const c=i.cot;return`<tr data-id="${esc(i.id)}"><td>${link(i)}</td><td class="${tone(c.net_pct)}">${signed(c.net_pct)}</td><td>${fix(c.pctile,0)}</td><td class="${tone(c.chg)}">${signed(c.chg)}</td><td>${c.crowded?'<span class="tag">crowded</span>':c.pctile===null?"no data":"no"}</td><td>${dated(c.as_of||c.hist?.at(-1)?.[0])}</td></tr>`}))):'<p class="muted">No positioning data right now. See Sources.</p>');
+    +(rows.length?scroller("Positioning",table(["Market","Net %","3-year percentile","4-week change","Unusual","Report date"],rows.map(i=>{const c=i.cot;return`<tr data-id="${esc(i.id)}"><td>${link(i)}</td><td class="${tone(c.net_pct)}">${signed(c.net_pct)}</td><td>${fix(c.pctile,0)}</td><td class="${tone(c.chg)}">${signed(c.chg)}</td><td>${c.crowded?`<span class="tag">${esc(c.crowded)}</span>`:c.pctile===null?"no data":"no"}</td><td>${dated(c.as_of||c.hist?.at(-1)?.[0])}</td></tr>`}))):'<p class="muted">No positioning data right now. See Sources.</p>');
 }
 function usCard(s){
   const h=s.hist||[],daily=h.length>30;
@@ -529,7 +529,7 @@ function cotBlock(i,title){
   const c=i.cot;
   if(!c)return"";
   const h=c.hist||[];
-  return`<article class="card">${head(title,info("cot","positioning"))}<p>Funds net <b class="${tone(c.net_pct)}">${signed(c.net_pct)}%</b>, percentile ${fix(c.pctile,0)}, 4-week change ${signed(c.chg)} ${c.crowded?'<span class="tag">crowded</span>':""}<br><span class="muted small">Report ${dated(c.as_of||h.at(-1)?.[0])} · CFTC</span></p>`
+  return`<article class="card">${head(title,info("cot","positioning"))}<p>Funds net <b class="${tone(c.net_pct)}">${signed(c.net_pct)}%</b>, percentile ${fix(c.pctile,0)}, 4-week change ${signed(c.chg)} ${c.crowded?`<span class="tag">${esc(c.crowded)}</span>`:""}<br><span class="muted small">Report ${dated(c.as_of||h.at(-1)?.[0])} · CFTC</span></p>`
     +(h.length>1?chart({v:h.map(r=>r[1]),zero:true,fmt:v=>fix(v,0)+"%",aria:`Funds net position history for ${i.id}, latest ${c.net_pct}%`,xl:[[0,dayText(h[0][0])],[h.length-1,dayText(h.at(-1)[0])]],tip:n=>`${dayText(h[n][0])}: ${signed(h[n][1])}% net`})+numbers(["Report","Net %"],h.slice(-12).reverse().map(r=>[dayText(r[0]),signed(r[1])])):"")+"</article>";
 }
 function optBlock(i,title){
@@ -549,7 +549,7 @@ function priceCard(i){
   const p=i.price;
   if(!p)return i.class==="currency"?"":'<article class="card"><h2>Price</h2><p class="muted">No price data. The price source returned nothing for this one.</p></article>';
   const v=p.spark||[];
-  return`<article class="card">${head("Price")}<p><b style="font-size:1.5rem">${num(p.last)}</b> <span class="muted small">${dated(p.as_of)}</span></p><p class="chg"><span>1 day ${pct(p.chg1d)}</span><span>5 days ${pct(p.chg5d)}</span><span>20 days ${pct(p.chg20d)}</span><span>This year ${pct(p.chgytd)}</span></p>`
+  return`<article class="card">${head("Price")}<p><b style="font-size:1.5rem">${num(p.last)}</b> <span class="muted small">${dated(p.as_of)}</span></p><p class="chg"><span>1 day ${pct(p.chg1d)}</span><span>5 days ${pct(p.chg5d)}</span><span>20 days ${pct(p.chg20d)}</span><span>This year ${pct(p.chgytd)}</span></p>${i.futures?'<p class="muted small">These prices join one futures contract to the next, so the change at a rollover can distort the 5 and 20-day change, trend, momentum and seasonality, most of all for natural gas and oil.</p>':""}`
     +(v.length>1?chart({v,aria:`${i.id} last ${v.length} daily closes, latest ${p.last}`,xl:[[0,dayText(p.dates?.[0])],[v.length-1,dayText(p.dates?.[1])]],tip:n=>`${n===v.length-1?"Latest":`${v.length-1-n} trading days back`}: ${num(v[n])}`}):"")+"</article>";
 }
 function historyCard(i){
@@ -607,6 +607,7 @@ ${CAT_ORDER.map(c=>`<div class="slider"><label for="w-${c}">${esc(catName(c))}<s
 <p>Each factor gives points for or against. Points are averaged inside a category, categories are weighted, and the result runs from −10 to +10.</p>
 ${table(["Score","Label","Plain words"],[[`${fix(S.thresholds.strong_buy)} and up`,"▲▲ Strong Buy","Most evidence points up"],[`${fix(S.thresholds.buy)} and up`,"▲ Buy","Leans up"],["Between","● Neutral","Mixed or quiet"],[`${fix(S.thresholds.sell)} and down`,"▼ Sell","Leans down"],[`${fix(S.thresholds.strong_sell)} and down`,"▼▼ Strong Sell","Most evidence points down"]].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`))}
 <p><b>Coverage</b> is the share of the weighted categories that had data. Categories no source can ever cover for a market do not count. Below ${Math.round(S.low*100)}% the label is marked "low data".</p>
+<p><b>Options</b> are scored against the fund’s own history, so put/call shows from the first day but counts only once 20 earlier days are stored. Until then it is missing and lowers coverage.</p>
 <p><b>This is analysis, not advice.</b> The score summarises public data. It is not a forecast, gives no entry or stop, and can be wrong. Decide and size trades yourself.</p></section>`;
 }
 function applyLocal(o){local=cleanSettings(o);const ok=write();recompute();return ok}
@@ -635,9 +636,9 @@ function loadScreen(code){
 // ---------------------------------------------------------------- tooltips
 const ABOUT={
   matrix:["Pair matrix","Every covered pair's score. Cells below the diagonal are the same pair seen from the other side.","#rankings"],
-  cot:["Positioning","What large speculators hold in futures. A percentile near 0 or 100 means crowded: the trade is popular and can reverse.","#data/cot"],
+  cot:["Positioning","What large speculators hold in futures. The percentile compares it with the last 3 years. At 90 or more funds are unusually long, or unusually lightly short if still net short; at 10 or less, unusually short or unusually lightly long. Not scored.","#data/cot"],
   macro:["Macro table","Currencies are compared with each other: the top three on a reading score +1, the bottom three −1.","#data/macro"],
-  options:["Puts and calls","Put/call below 1 means more calls than puts. A wall is the price with the most open contracts.","#data/options"],
+  options:["Puts and calls","Put/call below 1 means more calls than puts. A wall is the strike with the most open contracts within 25% of the fund’s price. Put/call is scored once 20 earlier days are stored.","#data/options"],
   season:["Seasonality","How this calendar month went in the last 10 completed years. A habit, not a promise.","#data/season"],
   history:["Score history","The score saved on each run day.","#settings/guide"],
   coverage:["Coverage","The share of the weighted categories that apply to this market and had data. Missing ones are left out, not counted as neutral.","#data/sources"]

@@ -1,4 +1,7 @@
 """The inflation and unemployment figures KEI does not carry, and honest source status."""
+import json
+from datetime import date
+
 import pytest
 import requests
 
@@ -132,3 +135,39 @@ def test_gaps_for_the_other_sources():
     got = run.gaps({"options": {"GLD": {"as_of": str(TODAY), "thin": True}}}, TODAY)
     assert "Gold" in got["prices"] and "Gold" in got["cot"] and "Core CPI" in got["fred"]
     assert "GLD" not in got["options"] and "SPY" in got["options"]
+
+
+def test_answers_with_less_keep_the_stored_rows(tmp_path, monkeypatch):
+    """The main answer without a country, a measure or the newest months; an extra one a month shorter."""
+    fakes.install(monkeypatch)
+    root = project(tmp_path)
+    _, good = go(root)
+
+    def without(keep):
+        return lambda url, **kw: fakes.Response(fakes.oecd_doc(keep=keep)) if "DF_KEI" in url \
+            else fakes.web(url, **kw)
+
+    def newest(area, measure):
+        freqs = json.loads((root / "state" / "oecd.json").read_text())["data"][area][measure]
+        return next(iter(freqs.values()))[-1][0]
+
+    for keep, area, measure, fid in (
+            (lambda r: r["REF_AREA"] != "AUS", "AUD", "CP", "rates.cpi"),
+            (lambda r: (r["REF_AREA"], r["MEASURE"]) != ("GBR", "UNEMP"), "GBP", "UNEMP", "growth.jobs"),
+            (lambda r: r["TIME_PERIOD"] < "2026-09" or r["REF_AREA"] != "CAN", "CAD", "CP", "rates.cpi")):
+        fakes.install(monkeypatch, router=without(keep))
+        _, doc = go(root, days=1)
+        assert newest(area, measure) == "2026-10" and factor(doc, area, fid) == factor(good, area, fid)
+        assert (status(doc)["oecd"], status(doc)["eurostat"]) == ("stale", "ok")
+
+    def shorter(url, **kw):
+        return fakes.Response(eurostat_cpi((3.8, 4.0, None))) if "ei_cphi_m" in url else fakes.web(url, **kw)
+
+    fakes.install(monkeypatch, router=shorter)
+    _, doc = go(root, days=1)
+    assert newest("EUR", "CP") == "2026-11" and (status(doc)["oecd"], status(doc)["eurostat"]) == ("ok", "stale")
+    # rows past the limit are kept but neither scored nor called a stored copy in use
+    fakes.install(monkeypatch, router=without(lambda r: r["MEASURE"] != "TOVM"))
+    for day, used in ((date(2027, 2, 28), {"oecd"}), (date(2027, 3, 1), set())):
+        out, stored, _ = run.macro(root / "state", day)
+        assert out["USD"]["TOVM"]["M"][-1][0] == "2026-10" and stored == used

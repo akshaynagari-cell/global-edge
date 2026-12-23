@@ -10,7 +10,7 @@ CATEGORIES = [
     ("technical", "Technical", "Price trend and momentum on completed daily bars."),
     ("positioning", "Positioning", "What large speculators hold in futures (CFTC, weekly)."),
     ("retail", "Retail", "What small traders are doing, read the other way round."),
-    ("options", "Options", "Puts against calls on a matching US-listed fund."),
+    ("options", "Options", "Puts against calls on a matching US-listed fund, against its own last weeks."),
     ("growth", "Growth", "Economic growth, retail sales and jobs."),
     ("rates", "Inflation and rates", "Inflation, interest rates, yields and the dollar."),
     ("seasonality", "Seasonality", "How this calendar month went over the last 10 years."),
@@ -128,9 +128,14 @@ def completed(series, today):
     return series[series.index < pd.Timestamp(today)]
 
 
-def price_block(series, today):
+def price_block(series, today, quote=None, unknown=False):
+    """quote: the latest price and its own change on the day; daily bars can lack a session or, in futures,
+    switch contract. unknown: the last completed close is missing, so bars can't give a 1-day change."""
     if series is None or len(series) == 0:
         return None
+    if quote:
+        series = series.copy()
+        series[quote["day"]] = quote["price"]  # settle() makes sure this is the newest day
     last = float(series.iloc[-1])
 
     def change(base):
@@ -138,10 +143,12 @@ def price_block(series, today):
 
     before_year = series[series.index < pd.Timestamp(today.year, 1, 1)]
     spark = series.iloc[-90:]
-    return {"last": float(f"{last:.6g}"),
-            **{f"chg{n}d": change(series.iloc[-n - 1]) if len(series) > n else None for n in (1, 5, 20)},
+    changes = {f"chg{n}d": change(series.iloc[-n - 1]) if len(series) > n else None for n in (1, 5, 20)}
+    if quote or unknown:
+        changes["chg1d"] = round(quote["chg"], 2) if quote else None
+    return {"last": float(f"{last:.6g}"), **changes,
             "chgytd": change(before_year.iloc[-1]) if len(before_year) else None,
-            "as_of": series.index[-1].date().isoformat(),
+            "as_of": min(series.index[-1].date(), today).isoformat(),
             "spark": [float(f"{v:.6g}") for v in spark],
             "dates": [spark.index[0].date().isoformat(), spark.index[-1].date().isoformat()]}
 
@@ -256,6 +263,15 @@ def net_percent(long, short):
     return 100 * (long - short) / (long + short) if long + short > 0 else None
 
 
+def unusual(net, pctile):
+    """'unusually long' and so on at a 3-year extreme, else None. A high percentile can still be a net short."""
+    if pctile is None or 10 < pctile < 90:
+        return None
+    if pctile >= 90:
+        return "unusually long" if net >= 0 else "unusually lightly short"
+    return "unusually short" if net < 0 else "unusually lightly long"
+
+
 def cot_block(rows, today):
     """Summary of one market's weekly reports ([date, fund long, fund short, small long, small short])."""
     hist = [(r[0], net_percent(r[1], r[2]), net_percent(r[3], r[4]), r[1], r[2]) for r in rows or []]
@@ -272,7 +288,7 @@ def cot_block(rows, today):
     if enough and small is not None:
         small_pctile = percentile(small, [h[2] for h in window if h[2] is not None])
     return {"as_of": day, "net_pct": round(net, 1), "pctile": None if pctile is None else round(pctile),
-            "crowded": pctile is not None and (pctile >= 90 or pctile <= 10),
+            "crowded": unusual(net, pctile),
             "chg": round(net - older[-1][1], 1) if older else None, "long": int(long), "short": int(short),
             "small_pct": None if small is None else round(small, 1),
             "small_pctile": None if small_pctile is None else round(small_pctile),
@@ -286,7 +302,8 @@ def positioning(block, today, why_none, na=False):
         return [missing(i, n, 1, reason, "CFTC", block and block["as_of"], na) for i, n in names]
     net, chg, day = block["net_pct"], block["chg"], block["as_of"]
     points = 1 if net > 5 else -1 if net < -5 else 0
-    crowd = f" Crowded: {rank_text(block['pctile'])} of 3 years." if block["crowded"] else ""
+    crowd = f" {block['crowded'].capitalize()} compared with the last 3 years ({rank_text(block['pctile'])})." \
+        if block["crowded"] else ""
     out = [factor(*names[0], points, 1, f"Funds {abs(net):.0f}% net {'long' if net >= 0 else 'short'}", day, "CFTC",
                   {1: "Large speculators are on the buy side.", -1: "Large speculators are on the sell side.",
                    0: "Large speculators are about even."}[points] + crowd)]
@@ -311,13 +328,11 @@ def options_factor(etf, summary, history, today, contrarian):
         total = summary["call_oi"] + summary["put_oi"]
         return missing(*args, f"Too thin: {total:,} contracts open", source, day)
     past = [v for d, v in (history or {}).items() if d < day]
-    if len(past) >= 20:
-        rank = percentile(pc, past)
-        points = 1 if rank < 30 else -1 if rank > 70 else 0
-        value = f"Put/call {pc:.2f}, {rank_text(round(rank))} of its own {len(past)} days"
-    else:
-        points = 1 if pc < 0.7 else -1 if pc > 1.3 else 0
-        value = f"Put/call {pc:.2f} ({len(past)} days stored, fixed limits used)"
+    if len(past) < 20:
+        return missing(*args, f"Put/call {pc:.2f}, collecting history: {len(past)} of 20 days", source, day)
+    rank = percentile(pc, past)
+    points = 1 if rank < 30 else -1 if rank > 70 else 0
+    value = f"Put/call {pc:.2f}, {rank_text(round(rank))} of its own {len(past)} days"
     why = {1: "Calls are unusually favoured.", -1: "Puts are unusually favoured.", 0: "Nothing unusual."}[points]
     if contrarian:
         points = -points
@@ -575,8 +590,8 @@ def pair_difference(base, quote, bf, qf):
 def score_all(data, settings, today):
     """Every instrument with its factors, score, label and coverage.
 
-    data: prices {id: close series}, cot, oecd, fred, options, opt_hist, gpr, fng, retail (all optional
-    except prices).
+    data: prices {id: close series}, quotes, price_gaps, cot, oecd, fred, options, opt_hist, gpr, fng, retail
+    (all optional except prices).
     """
     prices = data["prices"]
     contrarian = settings["options_contrarian"]
@@ -633,11 +648,14 @@ def score_all(data, settings, today):
                     factors.append(gpr_factor(data.get("gpr"), today))
         score, coverage = combine(factors, settings["weights"])
         out = {"id": iid, "name": inst["name"], "class": kind, "tv": inst["tv"],
-               "price": price_block(prices.get(iid), today), "factors": factors, "score": score,
+               "price": price_block(prices.get(iid), today, (data.get("quotes") or {}).get(iid),
+                                    iid in data.get("price_gaps", ())), "factors": factors, "score": score,
                "label": label(score, settings["thresholds"]), "coverage": round(coverage, 3),
                "cot": block, "options": None, "season": season}
         if kind == "fx":
             out.update(base=inst["base"], quote=inst["quote"])
+        if (inst["symbol"] or "").endswith("=F"):
+            out["futures"] = True  # the page says that rollovers distort these prices
         summary = (data.get("options") or {}).get(inst["etf"])
         if summary:
             out["options"] = {"etf": inst["etf"], **summary}

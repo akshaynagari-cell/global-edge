@@ -2,7 +2,7 @@
 
 Some items are failed, stale, partial, thin or missing on purpose so the page's empty states can be tested:
 palladium has no price, natural gas has an old CFTC report, crypto fear & greed failed, the geopolitical
-index is stale, IBIT has no options, FXA and ETHA are too thin.
+index is stale, IBIT has no options, FXA and ETHA are too thin, most funds have under 20 days of put/call.
 """
 import random
 from datetime import date, timedelta
@@ -172,8 +172,10 @@ def make_data(seed=7):
     prices = make_prices(rng)
     # LEVELS has no PALLADIUM: that instrument has no price on purpose
     options, opt_hist = make_options(rng, prices)
+    quotes = {k: {"day": s.index[-1], "price": s.iloc[-1], "chg": 100 * (s.iloc[-1] / s.iloc[-2] - 1)}
+              for k, s in prices.items()}
     return {
-        "prices": prices, "cot": make_cot(rng), "oecd": make_oecd(rng), "fred": make_fred(rng),
+        "prices": prices, "quotes": quotes, "cot": make_cot(rng), "oecd": make_oecd(rng), "fred": make_fred(rng),
         "options": options, "opt_hist": opt_hist, "calendar": make_calendar(),
         "gpr": [[(TODAY - timedelta(days=d)).isoformat(), round(v, 2)]
                 for d, v in zip(range(738, 8, -1), walk(rng, 730, 131, 0.02))],

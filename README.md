@@ -31,9 +31,11 @@ Optional retail positioning: **Settings > Secrets and variables > Actions > New 
 | -2 down to above -5 | Sell |
 | -5 and down | Strong Sell |
 
-Factors give points, points are averaged in each category, categories are weighted. A factor without data is left out, never counted as neutral. Australian retail sales are always missing: OECD stopped updating them in 2025. **Coverage** shows how much of what applies to that market had data (a category no source can ever cover, such as options on the Germany 40, does not count); under 60% is marked "low data".
+Factors give points, points are averaged in each category, categories are weighted. A factor without data is left out, never counted as neutral. Australian retail sales are always missing: OECD stopped updating them in 2025. Put/call shows from the first day but is scored only once 20 earlier days are stored; until then it is missing and lowers coverage. **Coverage** shows how much of what applies to that market had data (a category no source can ever cover, such as options on the Germany 40, does not count); under 60% is marked "low data".
 
 ## Where the data comes from
+
+The 1-day change is Yahoo's own quote, not the gap between two daily bars. Metals, oil, gas and the US 10-year note use futures prices that join one contract to the next: the change at a rollover can distort their 5 and 20-day change, trend, momentum and seasonality, most of all for natural gas and oil.
 
 The job runs four times on weekdays and once on Saturday; the sources themselves change at their own pace.
 

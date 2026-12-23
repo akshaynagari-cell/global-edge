@@ -35,7 +35,7 @@ def sdmx(names, rows, wrapped=False):
     return {"dataSets": [{"observations": obs}], "structure": structure}
 
 
-def oecd_doc(wrapped=False):
+def oecd_doc(wrapped=False, keep=lambda row: True):
     """KEI as it really is: CP has activity and adjustment _Z, there is none for JPN, CHE or the euro area
     (New Zealand's is quarterly only), and no euro area unemployment."""
     measures = [("CP", "GR", "_Z", "_Z", "GY"), ("UNEMP", "PT_LF", "_Z", "Y", "_Z"), ("IR3TIB", "PA", "_Z", "_Z", "_Z"),
@@ -54,7 +54,7 @@ def oecd_doc(wrapped=False):
                 rows.append((row, round(1 + a * 0.3 + i * 0.05, 3)))
     names = ["REF_AREA", "FREQ", "MEASURE", "UNIT_MEASURE", "ACTIVITY", "ADJUSTMENT", "TRANSFORMATION",
              "TIME_PERIOD"]
-    return sdmx(names, rows, wrapped)
+    return sdmx(names, [r for r in rows if keep(r[0])], wrapped)
 
 
 def oecd_cpi_doc():
@@ -166,7 +166,12 @@ def download(symbols, **_):
 
 class Ticker:
     def __init__(self, symbol):
+        self.history_metadata = {"regularMarketTime": pd.Timestamp("2026-12-23 12:00", tz="UTC"), "gmtoffset": 0,
+                                 "regularMarketPrice": 101.0, "chartPreviousClose": 100.0}
         self.options = tuple(str(TODAY + timedelta(days=d)) for d in (2, 9, 23, 37, 51, 90))
+
+    def history(self, period, timeout):
+        assert period == "1d"
 
     def option_chain(self, expiry):
         calls = pd.DataFrame({"strike": [90.0, 100.0, 110.0], "openInterest": [100, 900, 300], "volume": [5, np.nan, 5]})

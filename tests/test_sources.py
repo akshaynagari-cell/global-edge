@@ -94,6 +94,14 @@ def test_options_summary(monkeypatch):
     # three expiries inside 7-60 days, each calls 1300 and puts 900
     assert (out["call_oi"], out["put_oi"], out["pc_oi"]) == (3900, 2700, round(2700 / 3900, 3))
     assert (out["call_wall"], out["put_wall"], out["spot"], out["thin"]) == (100.0, 90.0, 101.5, False)
+    # ether fund at 34 with most puts at 1, long bond fund at 80 with most calls at 115: absurd walls
+    chain = lambda strikes, oi: pd.DataFrame({"strike": strikes, "openInterest": oi, "volume": oi})
+    out = sources.summarise_options([(chain([60.0, 100.0, 115.0], [5, 700, 9000]), chain([1.0, 75.0], [9000, 800]))],
+                                    80.0, fakes.TODAY)
+    assert (out["call_wall"], out["put_wall"], out["call_oi"], out["put_oi"]) == (100.0, 75.0, 9705, 9800)
+    out = sources.summarise_options([(chain([115.0], [900]), chain([75.0], [0]))], 80.0, fakes.TODAY)
+    assert (out["call_wall"], out["put_wall"], out["call_oi"]) == (None, None, 900)
+    assert sources.summarise_options([(chain([1.0], [9]), chain([1.0], [9]))], None, fakes.TODAY)["call_wall"] is None
     zero = pd.DataFrame({"strike": [1.0], "openInterest": [0], "volume": [0]})
     with pytest.raises(ValueError):
         sources.summarise_options([(zero, zero)], 1.0, fakes.TODAY)
