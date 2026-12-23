@@ -48,8 +48,8 @@ def test_good_run_then_same_day_again(tmp_path, monkeypatch):
     root = project(tmp_path)
     code, doc = go(root)
     assert code == 0 and doc["sample"] is False and len(doc["instruments"]) == 56
-    assert status(doc) == {**{k: "ok" for k in ("prices", "cot", "oecd", "fred", "options", "calendar",
-                                                 "gpr", "fng")}, "myfxbook": "off"}
+    assert status(doc) == {**{k: "ok" for k in ("prices", "cot", "oecd", "eurostat", "fred", "options",
+                                                 "calendar", "gpr", "fng")}, "myfxbook": "off"}
     assert [c["impact"] for c in doc["calendar"]] == ["High"]
     first = snapshot(root)
     code, doc = go(root)
@@ -67,7 +67,7 @@ def test_every_extra_source_down_uses_stored_copies(tmp_path, monkeypatch):
     code, doc = go(root, days=1)
     assert code == 0
     got = status(doc)
-    assert {got[k] for k in ("cot", "oecd", "fred", "calendar", "gpr", "fng")} == {"stale"}
+    assert {got[k] for k in ("cot", "oecd", "eurostat", "fred", "calendar", "gpr", "fng")} == {"stale"}
     assert len(doc["history"]["dates"]) == 2
     # later the daily sources are past their limits and say so; the weekly ones are still inside
     code, doc = go(root, days=5)
@@ -83,7 +83,7 @@ def test_nothing_stored_and_every_source_down(tmp_path, monkeypatch):
     root = project(tmp_path)
     code, doc = go(root)
     assert code == 0
-    assert {status(doc)[k] for k in ("cot", "oecd", "fred", "calendar", "gpr", "fng")} == {"failed"}
+    assert {status(doc)[k] for k in ("cot", "oecd", "eurostat", "fred", "calendar", "gpr", "fng")} == {"failed"}
     gold = next(i for i in doc["instruments"] if i["id"] == "XAUUSD")
     assert all(f["points"] is None for f in gold["factors"] if f["cat"] in ("positioning", "growth", "risk"))
     assert gold["score"] is not None and gold["coverage"] < 1

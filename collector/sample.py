@@ -1,6 +1,6 @@
 """python -m collector.sample : sample/data.json from synthetic inputs, scored by the real code.
 
-Some items are failed, stale, thin or missing on purpose so the page's empty states can be tested:
+Some items are failed, stale, partial, thin or missing on purpose so the page's empty states can be tested:
 palladium has no price, natural gas has an old CFTC report, crypto fear & greed failed, the geopolitical
 index is stale, IBIT has no options, FXA and ETHA are too thin.
 """
@@ -139,22 +139,23 @@ def make_calendar():
              "previous": p} for d, hm, c, t, i, f, p in events]
 
 
-def make_listing():
+def make_listing(data):
+    lacks = run.gaps(data, TODAY)
     today = TODAY.isoformat()
     old = (TODAY - timedelta(days=4)).isoformat()
 
     def entry(sid, name, url, fresh, newest, limit, note=""):
-        return run.source_entry(sid, name, url, fresh, newest, limit, TODAY, note)
+        return run.source_entry(sid, name, url, fresh, newest, limit, TODAY, note, lacks.get(sid, ""))
 
     return [
-        entry("prices", "Prices (Yahoo Finance)", "https://finance.yahoo.com", True, today, 5,
-              "No recent price for 1 of them."),
+        entry("prices", "Prices (Yahoo Finance)", "https://finance.yahoo.com", True, today, 5),
         entry("cot", "CFTC positioning", "https://publicreporting.cftc.gov", True,
               (TODAY - timedelta(days=8)).isoformat(), 21),
         entry("oecd", "OECD economic data", "https://data-explorer.oecd.org", True, "2026-10-31", 230),
+        entry("eurostat", "Eurostat", "https://ec.europa.eu/eurostat", True, "2026-10-31", 120),
         entry("fred", "FRED (US data)", "https://fred.stlouisfed.org", True,
               (TODAY - timedelta(days=1)).isoformat(), 10),
-        entry("options", "Option chains (Yahoo Finance)", "https://finance.yahoo.com", False, today, 7,
+        entry("options", "Option chains (Yahoo Finance)", "https://finance.yahoo.com", True, today, 7,
               "Failed: IBIT."),
         entry("calendar", "Economic calendar (Forex Factory)", "https://www.forexfactory.com/calendar", True, today, 7),
         entry("gpr", "Geopolitical risk (Caldara & Iacoviello, CC BY)", "https://www.matteoiacoviello.com/gpr.htm",
@@ -183,7 +184,7 @@ def make_data(seed=7):
 def build_sample():
     data = make_data()
     settings = dict(DEFAULTS)
-    first, _ = run.build(data, make_listing(), settings, TODAY, {}, f"{TODAY}T17:17:00Z", sample=True)
+    first, _ = run.build(data, make_listing(data), settings, TODAY, {}, f"{TODAY}T17:17:00Z", sample=True)
     # past scores are a synthetic walk that ends on today's real score
     rng = random.Random(11)
     days = [d.date().isoformat() for d in pd.bdate_range(end=pd.Timestamp(TODAY - timedelta(days=1)), periods=119)]
@@ -195,7 +196,7 @@ def build_sample():
                 break
             v = max(-10.0, min(10.0, v + rng.gauss(0, 0.5)))
             history[day][inst["id"]] = round(v, 1)
-    out, _ = run.build(data, make_listing(), settings, TODAY, history, f"{TODAY}T17:17:00Z", sample=True)
+    out, _ = run.build(data, make_listing(data), settings, TODAY, history, f"{TODAY}T17:17:00Z", sample=True)
     return out
 
 

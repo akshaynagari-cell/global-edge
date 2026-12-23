@@ -30,6 +30,10 @@ URLS = {
     "cot": "https://publicreporting.cftc.gov/resource/6dca-aqww.json",
     "oecd": "https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_KEI@DF_KEI,4.0/USA+GBR+JPN+AUS+NZL+CAN+CHE+"
             "EA20.M+Q.CP+UNEMP+IR3TIB+IRSTCI+IRLT+B1GQ_Q+TOVM.PA+PT_LF+GR+PB...GY+_Z",
+    # national CPI for the two KEI has none for
+    "oecd_cpi": "https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_PRICES_COICOP2018@DF_PRICES_C2018_ALL,1.0/"
+                "JPN+CHE.M.N.CPI.PA._T.N.GY",
+    "eurostat": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/",  # euro area CPI, unemployment
     "fred": "https://fred.stlouisfed.org/graph/fredgraph.csv",
     "calendar": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
     "gpr": "https://www.matteoiacoviello.com/gpr_files/data_gpr_daily_recent.xls",
@@ -166,21 +170,25 @@ def fetch_cot(today):
 
 # ---------------------------------------------------------------- OECD macro
 
-def parse_oecd(doc):
-    """{currency: {measure: {"M"|"Q": [[period, value], ...]}}} from SDMX-JSON with AllDimensions."""
+def sdmx_observations(doc):
+    """({dimension: code}, value) pairs from SDMX-JSON with AllDimensions."""
     root = doc.get("data", doc)
     structure = root.get("structure") or root["structures"][0]
     dims = structure["dimensions"]["observation"]
     names = [d["id"] for d in dims]
     values = [[v.get("id", v.get("value")) for v in d["values"]] for d in dims]
-    best = {}
     for key, obs in root["dataSets"][0]["observations"].items():
-        o = {n: values[i][int(k)] for i, (n, k) in enumerate(zip(names, key.split(":")))}
-        v = number(obs[0])
+        yield {n: values[i][int(k)] for i, (n, k) in enumerate(zip(names, key.split(":")))}, number(obs[0])
+
+
+def parse_oecd(doc):
+    """{currency: {measure: {"M"|"Q": [[period, value], ...]}}} from the Key Economic Indicators."""
+    best = {}
+    for o, v in sdmx_observations(doc):
         area, measure = AREAS.get(o["REF_AREA"]), o["MEASURE"]
         unit, activity = o.get("UNIT_MEASURE"), o.get("ACTIVITY", "_Z")
         transform, adjust = o.get("TRANSFORMATION", "_Z"), o.get("ADJUSTMENT", "_Z")
-        wanted = {"CP": unit in ("GR", "PA") and transform == "GY" and activity == "_T",
+        wanted = {"CP": unit in ("GR", "PA") and transform == "GY" and activity in ("_T", "_Z"),
                   "B1GQ_Q": unit in ("GR", "PA") and transform == "GY",
                   "TOVM": unit in ("GR", "PA") and transform == "GY" and activity == "G47",
                   "UNEMP": unit == "PT_LF", "IR3TIB": unit == "PA", "IRSTCI": unit == "PA", "IRLT": unit == "PA"}
@@ -205,9 +213,78 @@ def parse_oecd(doc):
     return out
 
 
+def sdmx_params(today):
+    return {"startPeriod": f"{today.year - 2}-01", "dimensionAtObservation": "AllDimensions", "format": "jsondata"}
+
+
 def fetch_oecd(today):
-    params = {"startPeriod": f"{today.year - 2}-01", "dimensionAtObservation": "AllDimensions", "format": "jsondata"}
-    return parse_oecd(get(URLS["oecd"], params=params, timeout=60, tries=2).json())
+    return parse_oecd(get(URLS["oecd"], params=sdmx_params(today), timeout=60, tries=2).json())
+
+
+def parse_oecd_cpi(doc):
+    """Monthly national CPI, % on a year earlier, in the same structure as parse_oecd."""
+    wanted = {"FREQ": "M", "METHODOLOGY": "N", "MEASURE": "CPI", "UNIT_MEASURE": "PA", "EXPENDITURE": "_T",
+              "ADJUSTMENT": "N", "TRANSFORMATION": "GY"}
+    series = {}
+    for o, v in sdmx_observations(doc):
+        area = AREAS.get(o.get("REF_AREA"))
+        if area and v is not None and all(o.get(k) == x for k, x in wanted.items()):
+            series.setdefault(area, {})[o["TIME_PERIOD"]] = v
+    if not series:
+        raise ValueError("OECD CPI: no usable series")
+    return {area: {"CP": {"M": [[p, rows[p]] for p in sorted(rows)]}} for area, rows in series.items()}
+
+
+def fetch_oecd_cpi(today):
+    return parse_oecd_cpi(get(URLS["oecd_cpi"], params=sdmx_params(today), timeout=30, tries=2).json())
+
+
+# ---------------------------------------------------------------- Eurostat (euro area)
+
+def parse_jsonstat(doc, **pick):
+    """[[period, value], ...] for one series of a JSON-stat 2.0 cube. `pick` names the category wanted in
+    each dimension that has more than one. Periods without a value are left out."""
+    at, stride, times = 0, 1, None
+    for name, size in zip(reversed(doc["id"]), reversed(doc["size"])):  # row-major: last dimension fastest
+        index = doc["dimension"][name]["category"]["index"]
+        if name == "time":
+            times, step = index, stride
+        elif name in pick:
+            at += index[pick[name]] * stride  # KeyError: not the series asked for
+        elif size != 1:
+            raise ValueError(f"Eurostat: several {name}")
+        stride *= size
+    if times is None:
+        raise ValueError("Eurostat: no time dimension")
+    rows = [[p, number(doc["value"].get(str(at + i * step)))] for p, i in times.items()]
+    rows = sorted(r for r in rows if r[1] is not None)
+    if not rows:
+        raise ValueError("Eurostat: no values")
+    return rows
+
+
+def eurostat(today, table, pick):
+    params = {"format": "JSON", "lang": "EN", "sinceTimePeriod": f"{today.year - 2}-01", **pick}
+    return parse_jsonstat(get(URLS["eurostat"] + table, params=params, timeout=30, tries=2).json(), **pick)
+
+
+def fetch_eurostat_cpi(today):
+    rows = eurostat(today, "ei_cphi_m", {"geo": "EA", "unit": "RT12", "indic": "TOTAL"})
+    return {"EUR": {"CP": {"M": rows}}}
+
+
+def fetch_eurostat_unemp(today):
+    """The euro area's code changes when a country joins: ask for both, keep the one that goes furthest."""
+    found, error = [], None
+    for geo in ("EA21", "EA20"):
+        try:
+            found.append(eurostat(today, "une_rt_m",
+                                  {"geo": geo, "s_adj": "SA", "age": "TOTAL", "sex": "T", "unit": "PC_ACT"}))
+        except (FetchError, ValueError, KeyError, TypeError, AttributeError) as e:
+            error = e
+    if not found:
+        raise error
+    return {"EUR": {"UNEMP": {"M": max(found, key=lambda rows: rows[-1][0])}}}  # a tie goes to EA21
 
 
 # ---------------------------------------------------------------- FRED

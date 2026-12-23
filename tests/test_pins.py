@@ -88,6 +88,7 @@ def test_adjusted_unemployment_wins_over_a_newer_unadjusted_one():
     doc = oecd_doc()
     dims = doc["structure"]["dimensions"]["observation"]
     dims[-1]["values"].append({"id": "2026-11"})
+    next(d for d in dims if d["id"] == "ADJUSTMENT")["values"].append({"id": "N"})
     index = {d["id"]: [v["id"] for v in d["values"]] for d in dims}
     row = {"REF_AREA": "USA", "FREQ": "M", "MEASURE": "UNEMP", "UNIT_MEASURE": "PT_LF", "ACTIVITY": "_Z",
            "ADJUSTMENT": "N", "TRANSFORMATION": "_Z", "TIME_PERIOD": "2026-11"}

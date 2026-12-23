@@ -19,8 +19,8 @@ RUN_BUDGET = 300  # seconds; after this no new HTTP call starts
 
 MACRO_ROWS = [("gdp", "GDP growth", "% y/y", "high", "B1GQ_Q"), ("retail_sales", "Retail sales", "% y/y", "high", "TOVM"),
               ("unemployment", "Unemployment", "%", "low", "UNEMP"), ("cpi", "CPI inflation", "% y/y", "high", "CP"),
-              ("short_rate", "3-month rate", "%", "high", "IR3TIB"), ("real_rate", "Real 3-month rate", "%", "high", None),
-              ("overnight", "Overnight rate", "%", "none", "IRSTCI"), ("y10", "10-year yield", "%", "none", "IRLT")]
+              ("short_rate", "Overnight rate", "%", "high", "IRSTCI"), ("real_rate", "Real overnight rate", "%", "high", None),
+              ("rate_3m", "3-month rate", "%", "none", "IR3TIB"), ("y10", "10-year yield", "%", "none", "IRLT")]
 US_SERIES = [("DGS2", "US 2-year yield", "%", None), ("DGS10", "US 10-year yield", "%", None),
              ("DFII10", "US 10-year real yield", "%", None), ("T10YIE", "10-year breakeven inflation", "%", None),
              ("T10Y2Y", "10-year minus 2-year", "pts", None), ("PPIFIS", "Producer prices", "% y/y", "yoy"),
@@ -185,8 +185,9 @@ def attempt(name, fetch):
     return None
 
 
-def source_entry(sid, name, url, fresh, newest, limit, today, note=""):
-    """ok: fetched now. stale: stored copy, or nothing newer than the limit. failed: nothing usable."""
+def source_entry(sid, name, url, fresh, newest, limit, today, note="", lacks=""):
+    """ok: fetched now. partial: fetched, but lacks something the scores expect (`lacks` says what).
+    stale: stored copy, or nothing newer than the limit. failed: nothing usable."""
     if newest is None:
         status = "failed"
     else:
@@ -196,7 +197,54 @@ def source_entry(sid, name, url, fresh, newest, limit, today, note=""):
             note = (note + " Newest data is older than the limit, so it is not scored.").strip()
         elif not fresh and not note:
             note = "Fetch failed; using the last good copy."
+    if lacks and status != "failed":
+        note = f"{note} {lacks}".strip()
+        status = "partial" if status == "ok" else status
     return {"id": sid, "name": name, "url": url, "status": status, "as_of": newest, "note": note}
+
+
+def gaps(data, today):
+    """{source id: "No ... for ..."}: what the scores expect and do not have inside the freshness limits."""
+    def names(ids):
+        return ", ".join(BY_ID[i]["name"] for i in ids)
+
+    out = {}
+
+    def lack(sid, what, who):
+        if who:
+            out[sid] = f"{out.get(sid, '')} No {what} for {who}.".strip()
+
+    prices = data.get("prices") or {}
+    lack("prices", "recent price", names(
+        i for i in PRICE_SYMBOLS
+        if i not in prices or age(prices[i].index[-1].date().isoformat(), today) > LIMITS["price"]))
+    cot, owner = data.get("cot") or {}, {}
+    for i in INSTRUMENTS:
+        if i["cot"]:
+            owner.setdefault(i["cot"], i["id"])
+    lack("cot", "recent report", names(
+        i for code, i in owner.items() if not cot.get(code) or age(cot[code][-1][0], today) > LIMITS["cot"]))
+    for fid in scoring.CURRENCY_MACRO:
+        without = {}
+        for c in MAJORS:
+            if (c, fid) == ("AUD", "growth.retail_sales"):
+                continue  # OECD's series ended in 2025: not scored, shown as missing on AUD, but nothing is broken
+            if not scoring.currency_reading(data.get("oecd"), c, fid, today):
+                sid = scoring.macro_source(c, scoring.MEASURES[fid]).lower()
+                if fid == "rates.real_rate" and (c, "CP") in scoring.EUROSTAT \
+                        and not scoring.pick_series(data.get("oecd"), c, "CP", today):
+                    sid = "eurostat"
+                without.setdefault(sid, []).append(c)
+        name = scoring.MACRO_NAMES[fid]
+        for sid, who in without.items():
+            lack(sid, f"{name if name.startswith('GDP') else name.lower()} figure", ", ".join(who))
+    lack("fred", "recent figure", ", ".join(
+        name for sid, name, _, _ in US_SERIES
+        if not scoring.fred_series(data, sid, today, sid in sources.FRED_MONTHLY)))
+    options = data.get("options") or {}
+    lack("options", "recent option data", ", ".join(
+        etf for etf in ETFS if etf not in options or age(options[etf]["as_of"], today) > LIMITS["options"]))
+    return out
 
 
 def newest_of(days):
@@ -204,6 +252,36 @@ def newest_of(days):
 
 
 # ---------------------------------------------------------------- collect
+
+# calls that fill what the main OECD call lacks: (source id, log name, fetch, what it supplies)
+EXTRA_MACRO = [("oecd", "oecd cpi", sources.fetch_oecd_cpi, [("JPY", "CP"), ("CHF", "CP")]),
+               ("eurostat", "eurostat cpi", sources.fetch_eurostat_cpi, [("EUR", "CP")]),
+               ("eurostat", "eurostat unemployment", sources.fetch_eurostat_unemp, [("EUR", "UNEMP")])]
+
+
+def macro(state, today):
+    """(macro readings, ids of the sources that had to use a stored copy, whether anything new arrived)."""
+    old = stored(state, "oecd.json", "data", _check_oecd, {})
+    main_call = attempt("oecd", lambda: sources.fetch_oecd(today))
+    out = {area: dict(m) for area, m in (old if main_call is None else main_call).items()}
+    used = {"oecd"} if main_call is None and old else set()
+    fetched_any = main_call is not None
+
+    def newest(freqs):
+        return max((period_end(rows[-1][0]) for rows in freqs.values() if rows), default=date.min)
+
+    for sid, name, fetch, supplies in EXTRA_MACRO:
+        new = attempt(name, lambda: fetch(today)) or {}
+        fetched_any = fetched_any or bool(new)
+        for area, measure in supplies:
+            fresh, last = new.get(area, {}).get(measure), old.get(area, {}).get(measure)
+            # the stored rows stay when the call failed, or came back with less than we had
+            if last and (not fresh or newest(last) > newest(fresh)):
+                out.setdefault(area, {})[measure] = last
+                used.add(sid)
+            elif fresh:
+                out.setdefault(area, {})[measure] = fresh
+    return out, used, fetched_any
 
 def fresh_price_count(prices, today):
     return sum(1 for i in PRICE_SYMBOLS
@@ -228,13 +306,11 @@ def collect(state, today, env):
     def save(filename, **content):
         files[filename] = json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
 
-    def add(*args, **kw):
-        listing.append(source_entry(*args, today=today, **kw))
+    def add(sid, *args, **kw):
+        listing.append(source_entry(sid, *args, today=today, lacks=gaps(data, today).get(sid, ""), **kw))
 
-    lacking = len(PRICE_SYMBOLS) - have
     add("prices", "Prices (Yahoo Finance)", "https://finance.yahoo.com", True,
-        newest_of(s.index[-1].date().isoformat() for s in prices.values()), LIMITS["price"],
-        note=f"No recent price for {lacking} of them." if lacking else "")
+        newest_of(s.index[-1].date().isoformat() for s in prices.values()), LIMITS["price"])
 
     def simple(name, filename, check, fetch):
         """A source kept as one block: the new one, else the stored one."""
@@ -248,17 +324,23 @@ def collect(state, today, env):
     add("cot", "CFTC positioning", "https://publicreporting.cftc.gov", ok,
         newest_of(rows[-1][0] for rows in (data["cot"] or {}).values() if rows), LIMITS["cot"])
 
-    data["oecd"], ok = simple("oecd", "oecd.json", _check_oecd, lambda: sources.fetch_oecd(today))
-    add("oecd", "OECD economic data", "https://data-explorer.oecd.org", ok,
-        newest_of(period_end(rows[-1][0]).isoformat() for m in (data["oecd"] or {}).values()
-                  for f in m.values() for rows in f.values() if rows), LIMITS["Q"])
+    data["oecd"], stored_used, fetched_any = macro(state, today)
+    if fetched_any:
+        save("oecd.json", data=data["oecd"])
+    for sid, name, url, limit in (
+            ("oecd", "OECD economic data", "https://data-explorer.oecd.org", LIMITS["Q"]),
+            ("eurostat", "Eurostat", "https://ec.europa.eu/eurostat", LIMITS["M"])):
+        add(sid, name, url, sid not in stored_used,
+            newest_of(period_end(rows[-1][0]).isoformat()
+                      for area, m in data["oecd"].items() for measure, f in m.items() for rows in f.values()
+                      if rows and scoring.macro_source(area, measure).lower() == sid), limit)
 
     old = stored(state, "fred.json", "data", _check_fred, {})
     new, failed = attempt("fred", lambda: sources.fetch_fred(today)) or ({}, sources.FRED_DAILY + sources.FRED_MONTHLY)
     data["fred"] = {**old, **new}
     if new:
         save("fred.json", data=data["fred"])
-    add("fred", "FRED (US data)", "https://fred.stlouisfed.org", not failed,
+    add("fred", "FRED (US data)", "https://fred.stlouisfed.org", not any(s in old for s in failed),
         newest_of(data["fred"][s][-1][0] for s in sources.FRED_DAILY if s in data["fred"]), LIMITS["fred_daily"],
         note=f"Failed: {', '.join(failed)}." if failed else "")
 
@@ -273,7 +355,8 @@ def collect(state, today, env):
     opt_hist = {k: {d: v for d, v in h.items() if d >= cutoff} for k, h in opt_hist.items()}
     save("options.json", latest=latest, history=opt_hist)
     data["options"], data["opt_hist"] = latest, opt_hist
-    add("options", "Option chains (Yahoo Finance)", "https://finance.yahoo.com", not failed,
+    add("options", "Option chains (Yahoo Finance)", "https://finance.yahoo.com",
+        not any(etf in latest for etf in failed),
         newest_of(s["as_of"] for s in latest.values()), LIMITS["options"],
         note=f"Failed: {', '.join(failed)}." if failed else "")
 
@@ -332,7 +415,7 @@ def macro_table(oecd, today):
         cells = {}
         for area in MAJORS:
             cells[area] = None
-            got = scoring.pick_series(oecd, area, measure or "IR3TIB", today)
+            got = scoring.pick_series(oecd, area, measure or "IRSTCI", today)
             if not got:
                 continue
             series = got[0]

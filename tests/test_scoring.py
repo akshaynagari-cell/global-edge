@@ -50,7 +50,7 @@ def test_currency_and_pair_by_hand():
     for n, c in enumerate(["EUR", "GBP", "AUD", "NZD", "CAD", "CHF", "JPY", "USD"]):
         level = 8 - n
         oecd[c] = {"B1GQ_Q": {"Q": [["2026-Q3", level]]}, "TOVM": monthly([level] * 4), "CP": monthly([level] * 4),
-                   "IR3TIB": monthly([3 * level] * 4), "UNEMP": monthly([5, 5, 5, 5 + 0.1 * n]),
+                   "IRSTCI": monthly([3 * level] * 4), "UNEMP": monthly([5, 5, 5, 5 + 0.1 * n]),
                    "IRLT": monthly([3, 3, 3, 3 - 0.1 * n])}
     got = by_id({"prices": prices, "oecd": oecd, "cot": {"099741": cot(70, 70), "098662": cot(30, 30)},
                  "options": {"FXE": opt(0.5), "UUP": opt(1.5)}})

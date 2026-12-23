@@ -28,7 +28,7 @@ LIMITS = {"price": 5, "cot": 21, "M": 120, "Q": 230, "fred_daily": 10, "fred_mon
           "gpr": 21, "fng": 4, "myfxbook": 3}
 
 MACRO_NAMES = {"growth.gdp": "GDP growth", "growth.retail_sales": "Retail sales", "growth.jobs": "Unemployment",
-               "rates.cpi": "Inflation", "rates.short_rate": "3-month rate", "rates.real_rate": "Real rate",
+               "rates.cpi": "Inflation", "rates.short_rate": "Overnight rate", "rates.real_rate": "Real rate",
                "rates.y10_change": "10-year yield change", "rates.y2": "US 2-year yield",
                "rates.real10": "US 10-year real yield", "rates.dxy": "US dollar", "rates.y10": "10-year yield"}
 CURRENCY_MACRO = ["growth.gdp", "growth.retail_sales", "growth.jobs", "rates.cpi", "rates.short_rate",
@@ -386,11 +386,26 @@ def change_3m(rows, freq):
     return None
 
 
+EUROSTAT = {("EUR", "CP"), ("EUR", "UNEMP")}  # everything else in the macro block is from the OECD
+
+
+def macro_source(area, measure):
+    return "Eurostat" if (area, measure) in EUROSTAT else "OECD"
+
+
+def reading_source(cur, fid):
+    if fid == "rates.real_rate" and (cur, "CP") in EUROSTAT:
+        return "OECD, Eurostat"
+    return macro_source(cur, MEASURES[fid])
+
+
+MEASURES = {"growth.gdp": "B1GQ_Q", "growth.retail_sales": "TOVM", "growth.jobs": "UNEMP", "rates.cpi": "CP",
+            "rates.short_rate": "IRSTCI", "rates.real_rate": "IRSTCI", "rates.y10_change": "IRLT"}
+
+
 def currency_reading(oecd, cur, fid, today):
     """(value, as_of, text) or None."""
-    measure = {"growth.gdp": "B1GQ_Q", "growth.retail_sales": "TOVM", "growth.jobs": "UNEMP", "rates.cpi": "CP",
-               "rates.short_rate": "IR3TIB", "rates.real_rate": "IR3TIB", "rates.y10_change": "IRLT"}[fid]
-    got = pick_series(oecd, cur, measure, today)
+    got = pick_series(oecd, cur, MEASURES[fid], today)
     if not got:
         return None
     rows, freq = got
@@ -431,15 +446,15 @@ def currency_macro(oecd, today):
         for c in MAJORS:
             name, r = MACRO_NAMES[fid], readings[c]
             if not r:
-                out[c].append(missing(fid, name, 1, f"{name}: no recent figure for {c}", "OECD"))
+                out[c].append(missing(fid, name, 1, f"{name}: no recent figure for {c}", reading_source(c, fid)))
                 continue
             points = rank_points(r[0], majors, fid != "growth.jobs")
             if points is None:
-                out[c].append(missing(fid, name, 1, "Fewer than 6 majors to compare", "OECD", r[1]))
+                out[c].append(missing(fid, name, 1, "Fewer than 6 majors to compare", reading_source(c, fid), r[1]))
                 continue
             why = {1: "Among the strongest of the majors.", -1: "Among the weakest of the majors.",
                    0: "Middle of the majors."}[points]
-            out[c].append(factor(fid, name, points, 1, r[2], r[1], "OECD", why))
+            out[c].append(factor(fid, name, points, 1, r[2], r[1], reading_source(c, fid), why))
     return out
 
 
@@ -493,7 +508,7 @@ def direction_reading(data, area, fid, us, today):
         got = pick_series(data.get("oecd"), area, measure, today)
         if not got:
             return None
-        rows, source = got[0], "OECD"
+        rows, source = got[0], macro_source(area, measure)
         period = rows[-1][0]
     if len(rows) < 4:
         return None
@@ -537,6 +552,13 @@ def gpr_factor(rows, today):
 
 # ---------------------------------------------------------------- everything together
 
+def both_sources(base, quote):
+    """A euro pair's macro figures come from two places; anything else keeps the base side's text."""
+    if "Eurostat" not in base + quote:
+        return base
+    return ", ".join(dict.fromkeys(f"{base}, {quote}".split(", ")))
+
+
 def pair_difference(base, quote, bf, qf):
     """One pair factor out of the same factor of two currencies."""
     fid, name, maximum = bf["id"], bf["name"], 2 * bf["max"]
@@ -547,7 +569,7 @@ def pair_difference(base, quote, bf, qf):
     points = round(bf["points"] - qf["points"], 2) + 0.0
     why = "Neither side has the edge." if not points else f"This favours {base if points > 0 else quote}."
     return factor(fid, name, points, maximum, f"{base}: {bf['value']} | {quote}: {qf['value']}",
-                  min(bf["as_of"], qf["as_of"]), bf["source"], why)
+                  min(bf["as_of"], qf["as_of"]), both_sources(bf["source"], qf["source"]), why)
 
 
 def score_all(data, settings, today):

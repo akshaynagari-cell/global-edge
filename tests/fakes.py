@@ -21,26 +21,76 @@ def cot_rows(codes=COT_CODES, weeks=60):
             for c in codes for w in range(weeks)]
 
 
-def oecd_doc(wrapped=False):
-    measures = [("CP", "GR", "_T", "GY"), ("UNEMP", "PT_LF", "_Z", "_Z"), ("IR3TIB", "PA", "_Z", "_Z"),
-                ("IRLT", "PA", "_Z", "_Z"), ("IRSTCI", "PA", "_Z", "_Z"), ("TOVM", "GR", "G47", "GY")]
-    periods = [f"2026-{m:02d}" for m in range(5, 11)] + ["2026-Q1", "2026-Q2", "2026-Q3"]
-    values = {"REF_AREA": AREAS, "FREQ": ["M", "Q"], "MEASURE": [m[0] for m in measures] + ["B1GQ_Q"],
-              "UNIT_MEASURE": ["GR", "PT_LF", "PA"], "ACTIVITY": ["_T", "_Z", "G47"], "ADJUSTMENT": ["Y", "N"],
-              "TRANSFORMATION": ["GY", "_Z"], "TIME_PERIOD": periods}
-    order = list(values)
-    obs = {}
-    for a, area in enumerate(AREAS):
-        for measure, unit, activity, transform in measures + [("B1GQ_Q", "GR", "_Z", "GY")]:
-            freq = "Q" if measure == "B1GQ_Q" else "M"
-            for i, period in enumerate(p for p in periods if ("Q" in p) == (freq == "Q")):
-                row = {"REF_AREA": area, "FREQ": freq, "MEASURE": measure, "UNIT_MEASURE": unit,
-                       "ACTIVITY": activity, "ADJUSTMENT": "Y", "TRANSFORMATION": transform, "TIME_PERIOD": period}
-                obs[":".join(str(values[n].index(row[n])) for n in order)] = [round(1 + a * 0.3 + i * 0.05, 3), 0]
-    structure = {"dimensions": {"observation": [{"id": n, "values": [{"id": v} for v in values[n]]} for n in order]}}
+MONTHS = [f"2026-{m:02d}" for m in range(5, 11)]
+QUARTERS = ["2026-Q1", "2026-Q2", "2026-Q3"]
+
+
+def sdmx(names, rows, wrapped=False):
+    """SDMX-JSON with AllDimensions from [({dimension: code}, value)]."""
+    values = {n: list(dict.fromkeys(r[n] for r, _ in rows)) for n in names}
+    obs = {":".join(str(values[n].index(r[n])) for n in names): [v, 0] for r, v in rows}
+    structure = {"dimensions": {"observation": [{"id": n, "values": [{"id": v} for v in values[n]]} for n in names]}}
     if wrapped:  # SDMX-JSON 2.0 layout
         return {"data": {"dataSets": [{"observations": obs}], "structures": [structure]}}
     return {"dataSets": [{"observations": obs}], "structure": structure}
+
+
+def oecd_doc(wrapped=False):
+    """KEI as it really is: CP has activity and adjustment _Z, there is none for JPN, CHE or the euro area
+    (New Zealand's is quarterly only), and no euro area unemployment."""
+    measures = [("CP", "GR", "_Z", "_Z", "GY"), ("UNEMP", "PT_LF", "_Z", "Y", "_Z"), ("IR3TIB", "PA", "_Z", "_Z", "_Z"),
+                ("IRLT", "PA", "_Z", "_Z", "_Z"), ("IRSTCI", "PA", "_Z", "_Z", "_Z"), ("TOVM", "GR", "G47", "Y", "GY"),
+                ("B1GQ_Q", "GR", "_Z", "Y", "GY")]
+    rows = []
+    for a, area in enumerate(AREAS):
+        for measure, unit, activity, adjust, transform in measures:
+            if (measure == "CP" and area in ("JPN", "CHE", "EA20")) or (measure == "UNEMP" and area == "EA20"):
+                continue
+            quarterly = measure == "B1GQ_Q" or (measure == "CP" and area == "NZL")
+            for i, period in enumerate(QUARTERS if quarterly else MONTHS):
+                row = {"REF_AREA": area, "FREQ": "Q" if quarterly else "M", "MEASURE": measure,
+                       "UNIT_MEASURE": unit, "ACTIVITY": activity, "ADJUSTMENT": adjust,
+                       "TRANSFORMATION": transform, "TIME_PERIOD": period}
+                rows.append((row, round(1 + a * 0.3 + i * 0.05, 3)))
+    names = ["REF_AREA", "FREQ", "MEASURE", "UNIT_MEASURE", "ACTIVITY", "ADJUSTMENT", "TRANSFORMATION",
+             "TIME_PERIOD"]
+    return sdmx(names, rows, wrapped)
+
+
+def oecd_cpi_doc():
+    """The COICOP 2018 price dataflow: national CPI, % on a year earlier."""
+    names = ["REF_AREA", "FREQ", "METHODOLOGY", "MEASURE", "UNIT_MEASURE", "EXPENDITURE", "ADJUSTMENT",
+             "TRANSFORMATION", "TIME_PERIOD"]
+    rows = [(dict(zip(names, (area, "M", "N", "CPI", "PA", "_T", "N", "GY", period))), v)
+            for area, series in (("JPN", (2.9, 2.7, 2.5)), ("CHE", (1.1, 1.2, 1.397518)))
+            for period, v in zip(("2026-09", "2026-10", "2026-11"), series)]
+    return sdmx(names, rows)
+
+
+def jsonstat(dims, values):
+    """JSON-stat 2.0 as Eurostat sends it. dims: {id: codes}, time last. values: {code tuple of the
+    other dimensions: values along time}; None = the period is listed but absent from "value"."""
+    ids, size = list(dims), [len(c) for c in dims.values()]
+    value = {}
+    for codes, series in values.items():
+        row = 0
+        for i, code in zip(ids, codes):  # row-major, last dimension fastest
+            row = row * len(dims[i]) + dims[i].index(code)
+        value.update({str(row * size[-1] + t): v for t, v in enumerate(series) if v is not None})
+    return {"version": "2.0", "class": "dataset", "id": ids, "size": size, "value": value,
+            "dimension": {i: {"category": {"index": {c: n for n, c in enumerate(dims[i])}}} for i in ids}}
+
+
+def eurostat_cpi(series=(3.8, 4.0, 3.7), indic=("TOTAL",)):
+    dims = {"freq": ["M"], "unit": ["RT12"], "indic": list(indic), "geo": ["EA"],
+            "time": ["2026-09", "2026-10", "2026-11"]}
+    return jsonstat(dims, {("M", "RT12", c, "EA"): series if c == "TOTAL" else (9.0, 9.0, 9.0) for c in indic})
+
+
+def eurostat_unemp(geo="EA21", series=(6.4, 6.5, 6.5, 6.5, 6.6, None)):
+    dims = {"freq": ["M"], "s_adj": ["SA"], "age": ["TOTAL"], "unit": ["PC_ACT"], "sex": ["T"], "geo": [geo],
+            "time": [f"2026-{6 + n:02d}" for n in range(len(series))]}
+    return jsonstat(dims, {("M", "SA", "TOTAL", "PC_ACT", "T", geo): series})
 
 
 def fred_csv(sid):
@@ -79,8 +129,14 @@ class Response:
 def web(url, params=None, headers=None, timeout=None):
     if "cftc" in url:
         return Response(cot_rows())
+    if "DF_PRICES" in url:
+        return Response(oecd_cpi_doc())
     if "oecd" in url:
         return Response(oecd_doc())
+    if "ei_cphi_m" in url:
+        return Response(eurostat_cpi())
+    if "une_rt_m" in url:  # EA20 stopped when the euro area got its 21st member
+        return Response(eurostat_unemp() if params["geo"] == "EA21" else eurostat_unemp("EA20", (6.2, 6.3)))
     if "stlouisfed" in url:
         return Response(fred_csv(params["id"]))
     if "faireconomy" in url:

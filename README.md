@@ -31,7 +31,7 @@ Optional retail positioning: **Settings > Secrets and variables > Actions > New 
 | -2 down to above -5 | Sell |
 | -5 and down | Strong Sell |
 
-Factors give points, points are averaged in each category, categories are weighted. A factor without data is left out, never counted as neutral. **Coverage** shows how much of what applies to that market had data (a category no source can ever cover, such as options on the Germany 40, does not count); under 60% is marked "low data".
+Factors give points, points are averaged in each category, categories are weighted. A factor without data is left out, never counted as neutral. Australian retail sales are always missing: OECD stopped updating them in 2025. **Coverage** shows how much of what applies to that market had data (a category no source can ever cover, such as options on the Germany 40, does not count); under 60% is marked "low data".
 
 ## Where the data comes from
 
@@ -42,6 +42,7 @@ The job runs four times on weekdays and once on Saturday; the sources themselves
 | Prices, options | Yahoo Finance | daily |
 | Futures positions | CFTC Commitments of Traders | weekly, Friday US time |
 | Economies | OECD | monthly or quarterly |
+| Euro area inflation and unemployment | Eurostat | monthly |
 | US yields, inflation, jobs | FRED, Federal Reserve Bank of St. Louis | daily or monthly |
 | Calendar | Forex Factory | weekly list |
 | Geopolitical risk | Caldara & Iacoviello, GPR index (CC BY) | daily series, published in batches |
@@ -52,7 +53,7 @@ Font: Archivo, SIL Open Font License (`site/font-LICENSE.txt`).
 
 ## When something fails
 
-- Tap the "sources fresh" line on the first screen. It shows each source, its newest date and what went wrong. One failed source never stops the rest.
+- Tap the "sources fresh" line on the first screen. It shows each source, its newest date and what went wrong. "Partial" means the source answered but something the scores expect is missing; the note names it. One failed source never stops the rest.
 - Most failures clear on the next run. Run the workflow again if you are in a hurry.
 - A banner saying the data is old means runs are not finishing: open **Actions**, open the red run and read the failed step. GitHub also pauses schedules in a repository with no activity for 60 days; if that happens, press **Enable workflow** there.
 - A red run saying state could not be committed means the page updated but that run's history was not saved.

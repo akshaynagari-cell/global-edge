@@ -478,7 +478,7 @@ function dMacro(){
   const mark=(a,row)=>{const p=byId.get(a)?.factors.find(f=>f.id===FACTOR[row])?.points;return p>0?"h1p":p<0?"h1n":""};
   const rows=m.areas.map(a=>`<tr data-id="${esc(a)}"><th scope="row">${esc(a)}</th>${m.rows.map(r=>{const c=r.cells[a];if(!c)return'<td class="muted">no data</td>';const k=mark(a,r.id);
     return`<td class="${k}"><b>${fix(c.v,2)}</b> ${k?`<span aria-label="${k==="h1p"?"supportive":"unsupportive"}">${k==="h1p"?"+":"−"}</span>`:""}<br><span class="muted small">${isNum(c.prev)?(c.v>c.prev?"▲ from ":c.v<c.prev?"▼ from ":"= ")+fix(c.prev,2):""} · ${esc(c.period)}</span></td>`}).join("")}</tr>`);
-  return`${head("Economies side by side",info("macro","the macro table"))}<p class="muted small">+ and − are the points a reading gives that currency’s score: + among the three most supportive of the majors, − among the three least. Unemployment and the 10-year yield are judged on their change over 3 months, not the level shown. The overnight rate is not scored. ▲▼ compare with the reading before. Source: OECD.</p>
+  return`${head("Economies side by side",info("macro","the macro table"))}<p class="muted small">+ and − are the points a reading gives that currency’s score: + among the three most supportive of the majors, − among the three least. Unemployment and the 10-year yield are judged on their change over 3 months, not the level shown. The 3-month rate is not scored. ▲▼ compare with the reading before. Source: OECD; euro area inflation and unemployment from Eurostat.</p>
 ${scroller("Macro heatmap",table(["Area",...m.rows.map(r=>`${esc(r.name)}<br>${esc(r.unit)}`)],rows))}
 ${head("US series")}<p class="muted small">Source: FRED.</p><div class="stack cards">${D.us.series.map(usCard).join("")}</div>`;
 }
@@ -498,10 +498,10 @@ function dCalendar(){
   return`${head("This week",`<label class="check small"><input type="checkbox" id="high"${ui.high?" checked":""}>High impact only</label>`)}<p class="muted small">Times in ${esc(tz())}. Source: Forex Factory. Results (actuals) are not included.</p>`
     +([...days].map(([k,v])=>`${head(k)}<ul class="events">${v.map(e=>eventRow(e,false)).join("")}</ul>`).join("")||'<p class="muted">No events in this data.</p>');
 }
-const STATUS={ok:"✓ Fresh",stale:"⚠ Old",failed:"✕ Failed",off:"○ Off"};
+const STATUS={ok:"✓ Fresh",partial:"◐ Partial",stale:"⚠ Old",failed:"✕ Failed",off:"○ Off"};
 function dSources(){
   return`${head("Where the data comes from")}<p class="muted small">Collected ${dayFmt(Date.parse(D.generated))} at ${timeFmt(Date.parse(D.generated))}. Old or missing data is never counted as neutral: the factor is left out.</p>`
-    +D.sources.map(s=>`<div class="factor" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><b class="pts ${s.status==="failed"?"neg":s.status==="stale"?"changed":""}">${STATUS[s.status]||esc(s.status)}</b><div class="muted">${s.as_of?(s.id==="options"?"Last fetched ":"Newest data ")+dated(s.as_of):"No data"}${s.note?". "+esc(s.note):""}</div></div>`).join("");
+    +D.sources.map(s=>`<div class="factor" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><b class="pts ${s.status==="failed"?"neg":s.status==="stale"||s.status==="partial"?"changed":""}">${STATUS[s.status]||esc(s.status)}</b><div class="muted">${s.as_of?(s.id==="options"?"Last fetched ":"Newest data ")+dated(s.as_of):"No data"}${s.note?". "+esc(s.note):""}</div></div>`).join("");
 }
 
 // ---------------------------------------------------------------- Detail
