@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 12
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -64,6 +64,14 @@ jobs:
           path: site
 
       - id: deploy
+        uses: actions/deploy-pages@v5
+        continue-on-error: true # GitHub sometimes can't see the upload yet; tried once more below
+
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+
+      - id: again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
       - name: Report a failed state save
