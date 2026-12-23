@@ -175,3 +175,22 @@ def test_answers_with_less_keep_the_stored_rows(tmp_path, monkeypatch):
     for day, used in ((date(2027, 2, 28), {"oecd"}), (date(2027, 3, 1), set())):
         out, stored, _ = run.macro(root / "state", day)
         assert out["USD"]["TOVM"]["M"][-1][0] == "2026-10" and set(stored) == used
+
+
+def test_older_inflation_in_the_main_answer_is_no_alarm(tmp_path, monkeypatch):
+    """Live 24 Dec 2026: the main OECD answer also has CHF and EUR inflation, older than the extra calls' figures."""
+    root = tmp_path
+    fakes.install(monkeypatch)
+    go(root)
+    real = sources.fetch_oecd
+
+    def with_old_copy(today):
+        out = real(today)
+        for c in ("CHF", "EUR"):
+            out.setdefault(c, {})["CP"] = {"M": [["2026-07", 9.9], ["2026-08", 9.9]]}
+        return out
+
+    monkeypatch.setattr(sources, "fetch_oecd", with_old_copy)
+    _, doc = go(root, days=1)
+    assert (status(doc)["oecd"], status(doc)["eurostat"]) == ("ok", "ok")
+    assert "9.9" not in factor(doc, "CHF", "rates.cpi")["value"] + factor(doc, "EUR", "rates.cpi")["value"]

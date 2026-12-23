@@ -286,7 +286,9 @@ def macro(state, today):
     def pairs(d):
         return {(area, measure) for area in d for measure in d[area]}
 
-    merge("oecd", main_call, pairs(main_call) | pairs(old) - {p for *_, supplies in EXTRA_MACRO for p in supplies})
+    # what the extra calls supply is left to them: the main answer's copy of it is older
+    extra = {p for *_, supplies in EXTRA_MACRO for p in supplies}
+    merge("oecd", main_call, (pairs(main_call) | pairs(old)) - extra)
     for sid, name, fetch, supplies in EXTRA_MACRO:
         new = attempt(name, lambda: fetch(today)) or {}
         fetched_any = fetched_any or bool(new)
