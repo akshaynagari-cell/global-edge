@@ -149,6 +149,8 @@ def parse_quote(meta, symbol):
         local = when.tz_convert("America/New_York") + pd.Timedelta(hours=6)
     else:
         local = when.tz_convert("UTC") + pd.Timedelta(seconds=offset)
+    if symbol.endswith("-USD"):
+        chg = None  # crypto: Yahoo's figure is the last 24 hours, not the change since yesterday's close
     return {"day": local.tz_localize(None).normalize(), "price": price, "prev": prev,
             "chg": 100 * (price / prev - 1) if chg is None else chg}
 

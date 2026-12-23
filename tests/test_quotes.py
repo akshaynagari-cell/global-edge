@@ -234,3 +234,10 @@ def test_quotes_give_up_when_all_fail(tmp_path, monkeypatch):
     assert code == 0 and sum(single for _, single in calls) == 8
     assert "S&P 500, Japan 225" in doc["sources"][0]["note"]
     assert run.gaps({"prices": {}, "price_gaps": ["VIX"]}, TODAY)["prices"].count("last session") == 0
+
+
+def test_crypto_change_is_since_the_last_close_not_24_hours():
+    meta = {"regularMarketTime": 1798056703, "gmtoffset": 0, "regularMarketPrice": 47043.91,
+            "chartPreviousClose": 47862.4, "regularMarketChangePercent": 0.34}
+    assert round(sources.parse_quote(meta, "BTC-USD")["chg"], 2) == -1.71
+    assert sources.parse_quote(meta, "^GSPC")["chg"] == 0.34
