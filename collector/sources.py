@@ -16,6 +16,7 @@ import pandas as pd
 import requests
 
 from .instruments import COT_CODES, ETFS, PRICE_SYMBOLS
+from .track import FIXED_HOLIDAYS
 
 log = logging.getLogger("collector")
 for noisy in ("urllib3", "requests"):  # urllib3 warnings can print full URLs
@@ -25,6 +26,7 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
                          "Chrome/130.0 Safari/537.36",
            "Accept": "application/json,text/plain,*/*", "Accept-Language": "en-US,en;q=0.9"}
 DEADLINE = [float("inf")]  # set by the run: no new HTTP call starts after it
+WHY = {}  # {"source [call]": HTTP status or exception type} for this run's source notes; never a message or URL
 
 URLS = {
     "cot": "https://publicreporting.cftc.gov/resource/6dca-aqww.json",
@@ -48,6 +50,11 @@ AREAS = {"USA": "USD", "EA20": "EUR", "GBR": "GBP", "JPN": "JPY", "AUS": "AUD", 
 
 class FetchError(Exception):
     pass
+
+
+def reason(e):
+    """Safe to publish: our own FetchError text (HTTP status or exception type), otherwise the type alone."""
+    return str(e) if isinstance(e, FetchError) else type(e).__name__
 
 
 def get(url, params=None, headers=None, timeout=20, tries=3):
@@ -112,10 +119,11 @@ def clean_series(s):
     return s[~s.index.duplicated(keep="last")].sort_index()
 
 
-def download_prices(today, rounds=3):
-    """{instrument id: close series, see extract_closes}. Symbols that fail are retried together, then given up on."""
+def download_prices(today, extra=(), rounds=3):
+    """{instrument id: close series, see extract_closes}. Symbols that fail are retried together, then given up on.
+    extra: more symbols, keyed by their own name, that nothing else depends on."""
     import yfinance as yf
-    wanted = dict(PRICE_SYMBOLS, VIX="^VIX")
+    wanted = dict(PRICE_SYMBOLS, VIX="^VIX", **{s: s for s in extra})
     out = {}
     for attempt in range(rounds):
         missing = {k: v for k, v in wanted.items() if k not in out}
@@ -129,6 +137,8 @@ def download_prices(today, rounds=3):
                                 timeout=15)
         except Exception as e:  # yfinance raises many types
             log.warning("prices: download failed (%s)", type(e).__name__)
+            WHY["prices"] = type(e).__name__
+            wanted = {k: v for k, v in wanted.items() if k not in extra}  # in case one of them is the cause
             continue
         for key, symbol in missing.items():
             s = extract_closes(frame, symbol)
@@ -192,6 +202,10 @@ def settle(series, quote, today, every_day):
     every_day: this market has no weekends (crypto).
     """
     good, today = series.dropna(), pd.Timestamp(today)
+
+    def shut(d):
+        return not every_day and (d.month, d.day) in FIXED_HOLIDAYS
+
     if quote and quote["day"] < good.index[-1]:
         quote = None  # older than the bars
     if not quote:
@@ -201,6 +215,7 @@ def settle(series, quote, today, every_day):
     before = good[good.index < day]
     if len(before):
         between = pd.date_range(before.index[-1], day, freq="D" if every_day else "B", inclusive="neither")
+        between = between[[not shut(d) for d in between]]
         # nothing happened between them if the previous close is the close we have: a holiday
         if len(between) and abs(quote["prev"] / before.iloc[-1] - 1) > SAME_CLOSE:
             blank = between[between.isin(series.index)]
@@ -208,9 +223,19 @@ def settle(series, quote, today, every_day):
                 good[(blank if len(blank) else between)[-1]] = quote["prev"]
             else:
                 unknown = True  # several days missing and no telling which of them traded
-    if day <= today and day not in good.index and (every_day or day.day_of_week < 5):
+    if day <= today and day not in good.index and not shut(day) and (every_day or day.day_of_week < 5):
         good[day] = quote["price"]
     return good.sort_index(), quote, unknown
+
+
+def lost_closes(series, settled, quote, today, every_day):
+    """Whether a recent session has no close and never will: the quote only reaches back one session."""
+    last = (quote["day"] if quote else pd.Timestamp(today)) - pd.Timedelta(days=1)
+    while not every_day and (last.day_of_week > 4 or (last.month, last.day) in FIXED_HOLIDAYS):
+        last -= pd.Timedelta(days=1)
+    recent = series.iloc[-25:]
+    return any(d < last and d not in settled.index and (every_day or (d.month, d.day) not in FIXED_HOLIDAYS)
+               for d in recent.index[recent.isna()])
 
 
 # ---------------------------------------------------------------- CFTC positioning
@@ -396,6 +421,7 @@ def fetch_fred(today):
             in_a_row = 0
         except (FetchError, ValueError, csv.Error) as e:
             log.warning("fred %s: %s", sid, e)
+            WHY["fred"] = reason(e)
             failed.append(sid)
             in_a_row += 1
     return out, failed
@@ -453,6 +479,7 @@ def fetch_options(today, have, budget=120):
             in_a_row = 0
         except Exception as e:  # yfinance raises many types
             log.warning("options %s: %s", etf, type(e).__name__)
+            WHY["options"] = type(e).__name__
             failed.append(etf)
             in_a_row += 1
     return out, failed

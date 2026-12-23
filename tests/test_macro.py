@@ -115,9 +115,11 @@ def test_partial_names_what_is_missing(tmp_path, monkeypatch):
     fakes.install(monkeypatch, router=web)
     _, doc = go(project(tmp_path))
     assert status(doc)["oecd"] == "partial"
-    assert source(doc, "oecd")["note"] == "No inflation figure for JPY, CHF. No real rate figure for JPY, CHF."
+    assert source(doc, "oecd")["note"] == ("No inflation figure for JPY, CHF. No real rate figure for JPY, CHF. "
+                                            "Error (oecd cpi: HTTP 404).")
     assert status(doc)["eurostat"] == "partial"  # unemployment arrived
-    assert source(doc, "eurostat")["note"] == "No inflation figure for EUR. No real rate figure for EUR."
+    assert source(doc, "eurostat")["note"] == ("No inflation figure for EUR. No real rate figure for EUR. "
+                                                "Error (eurostat cpi: HTTP 404).")
     assert status(doc)["options"] == "ok"  # FXA-style thin funds are not "missing"
 
 

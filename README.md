@@ -33,6 +33,12 @@ Optional retail positioning: **Settings > Secrets and variables > Actions > New 
 
 Factors give points, points are averaged in each category, categories are weighted. A factor without data is left out, never counted as neutral. Australian retail sales are always missing: OECD stopped updating them in 2025. Put/call shows from the first day but is scored only once 20 earlier days are stored; until then it is missing and lowers coverage. **Coverage** shows how much of what applies to that market had data (a category no source can ever cover, such as options on the Germany 40, does not count); under 60% is marked "low data".
 
+## Track record and live chart
+
+**Data > Track record** shows whether the calls came true. A call is a market turning Buy or Sell; it is entered at the first close after that day and measured 5, 10 and 20 sessions later, beside every market over the same days. It only counts days the dashboard actually stored (about 400), takes off no costs, and says "too early to judge" under 30 finished calls. Changing weights or thresholds in the settings file starts a new count.
+
+**Show live chart** on a market's page loads TradingView's free chart, only when tapped. Scores do not use it.
+
 ## Where the data comes from
 
 The 1-day change is Yahoo's own quote, not the gap between two daily bars. Metals, oil, gas and the US 10-year note use futures prices that join one contract to the next: the change at a rollover can distort their 5 and 20-day change, trend, momentum and seasonality, most of all for natural gas and oil.
@@ -62,4 +68,4 @@ Font: Archivo, SIL Open Font License (`site/font-LICENSE.txt`).
 
 ## For whoever edits the code
 
-`python -m pytest` runs the tests. `python -m collector.sample` writes made-up data. `python tools/make_preview.py preview.html` makes a one-file preview from the sample.
+Raise `RULES` in `collector/scoring.py` when a code change alters scores. `python -m pytest` runs the tests. `python -m collector.sample` writes made-up data. `python tools/make_preview.py preview.html` makes a one-file preview from the sample.

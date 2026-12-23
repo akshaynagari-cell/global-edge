@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';font-src 'self' data:;img-src 'self' data:;connect-src 'self';manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';font-src 'self' data:;img-src 'self' data:;connect-src 'self';manifest-src 'self';frame-src https://www.tradingview-widget.com;worker-src 'self';base-uri 'none';form-action 'none'">
 <title>Global Edge</title>
 <meta name="description" content="What is strongest and weakest across currencies, indices, commodities and crypto, and why.">
 <meta name="referrer" content="no-referrer">
@@ -151,6 +151,9 @@ details[open]>summary::before{content:"−"}
 @keyframes pop{from{opacity:0;transform:scale(.96)}}
 .flash{animation:flash 1.4s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 35%,transparent)}}
+.live{width:100%;height:70vh;height:70svh;min-height:420px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:block}
+.row.call{grid-template-columns:minmax(0,1fr) auto}
+.track th,.track td{white-space:normal;padding:7px 6px}
 .slider{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:0 10px;padding:6px 0;border-top:1px solid var(--line)}
 .slider input{grid-column:1/-1;width:100%;height:44px;accent-color:var(--accent);margin:0}
 .slider output{text-align:right;font-weight:750}
@@ -255,7 +258,7 @@ function weekdayHours(from,to){let h=0;for(let t=from+36e5;t<=to&&h<=99;t+=36e5)
 // ---------------------------------------------------------------- state and settings
 const KEY="globaledge.settings";
 let D=null,S=null,byId=new Map(),local={},fromCache=false,loadedAt=0,charts=[],lastHash="",moved=false;
-const ui={cls:"all",q:"",sort:"score",dir:-1,high:false};
+const ui={cls:"all",q:"",sort:"score",dir:-1,high:false,live:""};
 const scrolls=new Map();
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){return{}}};
 const write=()=>{try{Object.keys(local).length?localStorage.setItem(KEY,JSON.stringify(local)):localStorage.removeItem(KEY);return true}catch(e){return false}};
@@ -402,7 +405,7 @@ function today(){
   const next=D.calendar.filter(e=>/High|Medium/.test(e.impact)&&Date.parse(e.t)>=Date.now()).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t)).slice(0,5);
   return`<h1 class="sr">Today</h1>${health()}<div class="today">
 <section>${head("Currency strength",'<a href="#currencies">Why</a>')}<div id="ladder">${ladder()}</div></section>
-<section>${picks()}</section>
+<section>${picks()}${trackLine()}</section>
 <section class="full">${head("Risk mood")}${gauges()}</section>
 <section class="full">${head("Next events",'<a href="#data/calendar">Full calendar</a>')}<ul class="events">${next.map(e=>eventRow(e,true)).join("")||'<li>No more High or Medium events in this data.</li>'}</ul>
 <p class="muted small">Times in ${esc(tz())}. </p><p><a class="btn" href="#settings/guide">How to read a score</a></p></section></div>`;
@@ -455,12 +458,46 @@ ${scroller("Pair matrix",`<table class="matrix"><thead><tr><th scope="col">Base<
 }
 
 // ---------------------------------------------------------------- Data
-const TABS=[["cot","COT"],["macro","Macro"],["options","Options"],["season","Seasonality"],["calendar","Calendar"],["sources","Sources"]];
+const TABS=[["track","Track record"],["cot","COT"],["macro","Macro"],["options","Options"],["season","Seasonality"],["calendar","Calendar"],["sources","Sources"]];
 const MONTHS="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const link=i=>`<a class="go" href="#i/${esc(i.id)}">${esc(i.id)}</a>`;
 function dataScreen(tab){
-  const body={cot:dCot,macro:dMacro,options:dOptions,season:dSeason,calendar:dCalendar,sources:dSources}[tab]();
+  const body={track:dTrack,cot:dCot,macro:dMacro,options:dOptions,season:dSeason,calendar:dCalendar,sources:dSources}[tab]();
   return`<h1>Data</h1><nav class="seg wrap" aria-label="Data sections">${TABS.map(([k,l])=>`<a class="btn" href="#data/${k}"${tab===k?' aria-current="page"':""}>${l}</a>`).join("")}</nav>${body}`;
+}
+const times=n=>n===1?"1 call":n+" calls";
+const judged=t=>t.sets.some(s=>[...s.buy,...s.sell].some(r=>r.n>=t.enough));
+function trackState(t){
+  if(!t.open_total&&!t.done_total)return`No Buy or Sell calls to follow yet. A result needs 5 sessions after a call, so the first can appear about a week after the first call.`;
+  if(!t.done_total&&t.sets.every(s=>[...s.buy,...s.sell].every(r=>!r.n)))return`${times(t.open_total)} waiting, no results yet.${t.first_due?` The first 5-session results can appear on ${dayText(t.first_due)} at the earliest.`:""}`;
+  return`${times(t.open_total)} still running, ${t.done_total} finished all 20 sessions. ${judged(t)?`Figures show only where ${t.enough} or more calls have finished.`:`No group has ${t.enough} finished calls yet: too early to judge.`}`;
+}
+function trackLine(){
+  const t=D.track;if(!t)return"";
+  const due=!t.done_total&&t.first_due&&t.sets.every(s=>[...s.buy,...s.sell].every(r=>!r.n));
+  return`<a class="health" href="#data/track"><span><b>Track record:</b> ${due?"first results from "+dayText(t.first_due):judged(t)?"see how the calls did":"too early to judge"}</span><span aria-hidden="true">›</span></a>`;
+}
+function sideTable(name,rows,enough){
+  const two=(a,b,unit)=>`<b>${unit?a+unit:signed(a,2)}</b><br><span class="muted small">all ${unit?b+unit:signed(b,2)}</span>`;
+  return`<h3>${name} calls</h3><div class="scroll track"><table><thead><tr><th scope="col">After</th><th scope="col">Calls</th><th scope="col">Right way</th><th scope="col">Average move</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.h} sessions</td>${r.n<enough?`<td colspan="3" class="muted">Too early to judge (${r.n} of ${enough})</td>`:`<td>${r.n}</td><td>${two(r.right,r.all_right,"%")}</td><td>${two(r.avg,r.all_avg)}</td>`}</tr>`).join("")}</tbody></table></div>`;
+}
+function callRow(c,t){
+  const open="so_far"in c,shown=open?c.so_far:c.res[2],fund=t.funds[c.id];
+  const parts=c.res.map((r,n)=>r?`${[5,10,20][n]}: ${signed(r[0],1)}%`:"").filter(Boolean);
+  return`<a class="row call" href="#i/${esc(c.id)}"><span style="min-width:0"><b>${esc(c.id)}</b> <span class="chip ${c.side>0?"pos":"neg"}">${c.side>0?"▲ Buy":"▼ Sell"}</span>
+<div class="muted small">Called ${dayText(c.day)}${c.entry?", entered "+dayText(c.entry):""}${fund?", on "+esc(fund):""}${open&&c.entry?`, ${c.n} session${c.n===1?"":"s"} so far`:""}${parts.length?"<br>After "+parts.join(" · "):""}</div></span>
+<span class="r">${shown?`<strong class="${tone(shown[0])}">${signed(shown[0])}%</strong><span class="muted small">${signed(shown[1])} typical days</span>`:`<span class="muted small">${c.entry?"no result":"waiting for<br>first close"}</span>`}</span></a>`;
+}
+function dTrack(){
+  const t=D.track;
+  if(!t)return'<p class="muted">The track record appears after the next data run.</p>';
+  const many=t.sets.length>1;
+  return`${head("Do the calls come true?")}<p><b>${trackState(t)}</b></p>
+<p class="muted small">${t.since?`Scores stored since ${dayText(t.since)} (${t.days} day${t.days===1?"":"s"}). `:""}A call is a market turning Buy or Sell; it is entered at the next day’s close or later. Low-data days and currencies are left out.</p>
+${t.sets.map((s,n)=>`${many?head(n?`Calls from ${dayText(s.from)}, older rules`:`Calls from ${dayText(s.from)}, current rules`):""}<div class="wide2"><div>${sideTable("Buy",s.buy,t.enough)}</div><div>${sideTable("Sell",s.sell,t.enough)}</div></div>`).join("")}
+<p class="muted small">A plus means the move went the call’s way. “Average move” is in typical days: 1 is that market’s usual one-day move before entry. “all” is every market over the same days, always bought (for Sell calls, always sold). No costs or spreads are taken off. Gold, silver, copper, platinum, palladium, oil, gas and the 10-year are measured on funds (${Object.values(t.funds).map(esc).join(", ")}), because futures contract switches would fake results. Uses the settings file’s weights, not ones changed on this device.</p>
+${head("Open calls")}${t.open.length?t.open.map(c=>callRow(c,t)).join("")+(t.open_total>t.open.length?`<p class="muted small">Newest ${t.open.length} of ${t.open_total}.</p>`:""):'<p class="muted">None right now.</p>'}
+${head("Finished calls")}${t.done.length?t.done.map(c=>callRow(c,t)).join("")+(t.done_total>t.done.length?`<p class="muted small">Newest ${t.done.length} of ${t.done_total}.</p>`:""):'<p class="muted">None yet. A call is finished 20 sessions after entry.</p>'}`;
 }
 function dCot(){
   const rows=visible().filter(i=>i.cot).sort((a,b)=>(b.cot.net_pct??-999)-(a.cot.net_pct??-999));
@@ -564,6 +601,24 @@ function sideCard(id){
 <p class="small">${c.cot?`COT: funds ${signed(c.cot.net_pct)}% net, percentile ${fix(c.cot.pctile,0)} (${dayText(c.cot.as_of||c.cot.hist?.at(-1)?.[0])})`:"COT: no data"}<br>${c.options?`Options (${esc(c.options.etf)}): put/call ${fix(c.options.pc_oi,2)}${c.options.thin?", too thin":""} (fetched ${dayText(c.options.as_of)})`:"Options: no data"}</p>
 <p><a class="btn" href="#i/${esc(id)}">Open ${esc(id)}</a></p></article>`;
 }
+// symbols TradingView's free embed is likely to carry; FX pairs are OANDA:<pair>
+const LIVE={SPX:"OANDA:SPX500USD",NAS100:"OANDA:NAS100USD",US30:"OANDA:US30USD",RUSSELL:"OANDA:US2000USD",GER40:"OANDA:DE30EUR",UK100:"OANDA:UK100GBP",JP225:"OANDA:JP225USD",EU50:"OANDA:EU50EUR",
+XAUUSD:"OANDA:XAUUSD",XAGUSD:"OANDA:XAGUSD",COPPER:"OANDA:XCUUSD",PLATINUM:"OANDA:XPTUSD",PALLADIUM:"OANDA:XPDUSD",USOIL:"OANDA:WTICOUSD",UKOIL:"OANDA:BCOUSD",NATGAS:"OANDA:NATGASUSD",US10Y:"OANDA:USB10YUSD",
+BTCUSD:"BITSTAMP:BTCUSD",ETHUSD:"BITSTAMP:ETHUSD",DXY:"CAPITALCOM:DXY",USD:"CAPITALCOM:DXY",EUR:"OANDA:EURUSD",GBP:"OANDA:GBPUSD",AUD:"OANDA:AUDUSD",NZD:"OANDA:NZDUSD",JPY:"OANDA:USDJPY",CAD:"OANDA:USDCAD",CHF:"OANDA:USDCHF"};
+const liveSymbol=i=>LIVE[i.id]||"OANDA:"+i.id;
+function liveChart(i){
+  const on=ui.live===i.id,symbol=liveSymbol(i);
+  let frame="";
+  if(on&&window.__DATA__)frame='<p class="banner">The live chart works on the live site, not in this one-file preview.</p>';
+  else if(on){
+    // browsers still report some old zone names that the chart does not know
+    const zone={"Asia/Calcutta":"Asia/Kolkata","Asia/Katmandu":"Asia/Kathmandu","Asia/Saigon":"Asia/Ho_Chi_Minh"}[tz()]||(tz().includes("/")?tz():"Etc/UTC");
+    const cfg={symbol,interval:"D",theme:matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light",autosize:true,hide_side_toolbar:true,timezone:zone};
+    frame=`<iframe class="live" title="Live chart of ${esc(symbol)} from TradingView" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#${encodeURIComponent(JSON.stringify(cfg))}"></iframe>`;
+  }
+  return`<div id="live"><div class="actions"><button type="button" id="livebtn" aria-expanded="${on}">${on?"Close live chart":"Show live chart"}</button></div>
+<p class="muted small">Forex and crypto are live there, other markets may be delayed; scores don’t use this chart.${i.class==="currency"&&i.id!=="USD"?` It shows the pair ${esc(symbol.split(":")[1])}.`:""}</p>${frame}</div>`;
+}
 function detail(i){
   const t=S.thresholds,at=v=>(Math.max(-10,Math.min(10,v))+10)*5;
   const cats=CAT_ORDER.filter(c=>fits(i,c)),na=CAT_ORDER.filter(c=>applies(i,c)&&!fits(i,c));
@@ -573,7 +628,7 @@ function detail(i){
 <p><span class="score-big ${tone(i.sc)}">${isNum(i.sc)?signed(i.sc):"–"}</span> ${chip(i)}${lowTag(i)}</p>
 <div class="big-rail">${rail(i.sc)}<div class="ticks" aria-hidden="true">${ticks.map(([v,l])=>`<span style="left:${at(v)}%">${l}</span>`).join("")}</div></div>
 <p class="small">Data coverage <b>${Math.round(i.cov*100)}%</b> ${info("coverage","coverage")}</p>
-<p><a class="btn" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(i.tv||i.id)}" target="_blank" rel="noopener noreferrer">Open in TradingView ↗</a></p></section>
+<p><a class="btn" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(i.tv||i.id)}" target="_blank" rel="noopener noreferrer">Open in TradingView ↗</a></p>${liveChart(i)}</section>
 <div class="stack">${priceCard(i)}${historyCard(i)}</div></div>
 ${head("Why this score")}${na.length?`<p class="muted small">Doesn't apply to this market: ${na.map(c=>esc(catName(c))).join(", ")}</p>`:""}<div class="stack cards">${cats.map(c=>{const v=catValue(i.factors,c);return`<article class="card"><div class="head" style="margin-top:0"><h3>${esc(catName(c))}</h3><span class="heat ${heatClass(v)}" style="padding:0 6px">${v===null?"not scored":signed(v,2)}</span></div><p class="muted small">${esc((D.categories.find(x=>x.id===c)||{}).about)}</p>${i.factors.filter(f=>f.cat===c).map(factorRow).join("")}</article>`}).join("")}</div>
 ${head("How it adds up")}${arithmetic(i)}
@@ -696,6 +751,7 @@ function render(keep){
   if(!D)return;
   const h=hashNow()||"today",[name,a,b]=h.split("/"),same=h===lastHash;
   hideTip();charts=[];
+  if(!same)ui.live="";
   let screen=name,html,target=null;
   if(name==="i"&&byId.has(a)){html=detail(byId.get(a));screen=null}
   else if(name==="load"){html=loadScreen(a||"");screen="settings"}
@@ -728,6 +784,7 @@ document.addEventListener("click",e=>{
   if(href?.startsWith("#")&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();const h=href.slice(1);if(h===lastHash){hideTip();return}go(h);return}
   if(t.id==="back"){moved?history.back():go(byId.get(lastHash.slice(2))?.class==="currency"?"currencies":"rankings")}
   else if(t.id==="retry")load();
+  else if(t.id==="livebtn"){const id=lastHash.slice(2);ui.live=ui.live===id?"":id;$("#live").outerHTML=liveChart(byId.get(id));$("#livebtn").focus({preventScroll:true});if(ui.live)$("#live").scrollIntoView({block:"start"})}
   else if(t.dataset.cls){ui.cls=t.dataset.cls;$$("[data-cls]").forEach(x=>x.setAttribute("aria-pressed",x===t));$("#list").innerHTML=rankList()}
   else if(t.dataset.sort){ui.dir=ui.sort===t.dataset.sort?-ui.dir:-1;ui.sort=t.dataset.sort;render(true);$(`[data-sort="${ui.sort}"]`)?.focus()}
   else if(t.id==="dir"){ui.dir=-ui.dir;render(true);$("#dir").focus()}

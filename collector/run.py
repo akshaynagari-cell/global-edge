@@ -8,7 +8,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from . import scoring, sources
+from . import scoring, sources, track
 from .instruments import BY_ID, ETFS, INSTRUMENTS, MAJORS, PRICE_SYMBOLS
 from .scoring import DEFAULTS, LIMITS, age, period_end
 
@@ -178,10 +178,9 @@ def attempt(name, fetch):
     """The source's result, or None. Only our own messages and error types are logged, never a URL."""
     try:
         return fetch()
-    except sources.FetchError as e:
-        log.warning("%s failed: %s", name, e)
     except Exception as e:  # one bad source must not stop the run
-        log.warning("%s failed: %s", name, type(e).__name__)
+        sources.WHY[name] = sources.reason(e)
+        log.warning("%s failed: %s", name, sources.WHY[name])
     return None
 
 
@@ -298,33 +297,44 @@ def fresh_price_count(prices, today):
 
 def collect(state, today, env):
     """Returns (data for scoring, source list, state files to write), or None if prices are too poor."""
-    bars = attempt("prices", lambda: sources.download_prices(today)) or {}
+    sources.WHY.clear()
+    bars = attempt("prices", lambda: sources.download_prices(today, sorted(set(track.FUNDS.values())))) or {}
+    # the track record's funds: kept apart so that they can never affect the prices or their status
+    funds = {k: bars.pop(k) for k in set(track.FUNDS.values()) if k in bars}
     found = attempt("quotes", lambda: sources.fetch_quotes(bars)) or {}
-    prices, quotes, price_gaps = {}, {}, []
+    prices, quotes, price_gaps, lost = {}, {}, [], []
     for k, s in bars.items():
         crypto = BY_ID.get(k, {}).get("class") == "crypto"
         s = s[(s.index <= today.isoformat()) & (crypto | (s.index.day_of_week < 5))]
         if s.notna().any():
             prices[k], quotes[k], unknown = sources.settle(s, found.get(k), today, crypto)
             price_gaps += [k] if unknown else []
+            if k in BY_ID and sources.lost_closes(s, prices[k], quotes[k], today, crypto):
+                lost.append(BY_ID[k]["name"])
     have = fresh_price_count(prices, today)
     if have * 2 < len(PRICE_SYMBOLS):
         log.error("prices for only %d of %d instruments: nothing written, the last page stays live",
                   have, len(PRICE_SYMBOLS))
         return None
-    data, listing, files = {"prices": prices, "quotes": quotes, "price_gaps": price_gaps}, [], {}
+    data, listing, files = {"prices": prices, "quotes": quotes, "price_gaps": price_gaps, "funds": funds}, [], {}
     now = today.isoformat()
 
     def save(filename, **content):
         files[filename] = json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
 
     def add(sid, *args, **kw):
-        listing.append(source_entry(sid, *args, today=today, lacks=gaps(data, today).get(sid, ""), **kw))
+        entry = source_entry(sid, *args, today=today, lacks=gaps(data, today).get(sid, ""), **kw)
+        why = ", ".join(f"{k}: {v}" for k, v in sources.WHY.items() if k.split()[0] == sid)
+        if why:
+            entry["note"] = f"{entry['note']} Error ({why}).".strip()
+        listing.append(entry)
 
     add("prices", "Prices (Yahoo Finance)", "https://finance.yahoo.com", True,
         newest_of(s.index[-1].date().isoformat() for s in prices.values()), LIMITS["price"],
-        note=f"No live quote for {n} markets: their daily closes are used."
-        if (n := sum(q is None for q in quotes.values())) else "")
+        note=" ".join(filter(None, (
+            f"No live quote for {n} markets: their daily closes are used."
+            if (n := sum(q is None for q in quotes.values())) else "",
+            f"A recent session has no close and cannot be filled for {', '.join(lost)}." if lost else ""))))
 
     def simple(name, filename, check, fetch):
         """A source kept as one block: the new one, else the stored one."""
@@ -472,13 +482,16 @@ def gauges(data, today):
             "gpr": one(*gpr[-1], LIMITS["gpr"]) if gpr else None}
 
 
-def build(data, listing, settings, today, history, generated, sample=False):
-    """(data.json contents, history including today). history: {date: {id: score}}."""
+def build(data, listing, settings, today, history, generated, sample=False, extra=None):
+    """(data.json contents, history including today). history: {date: {id: score}}.
+    extra: track.load()'s coverage, rules and start date, brought up to date in place."""
     instruments = scoring.score_all(data, settings, today)
     cutoff = (today - timedelta(days=HISTORY_DAYS)).isoformat()
     history = {d: v for d, v in history.items() if cutoff < d}
     history[today.isoformat()] = {i["id"]: i["score"] for i in instruments if i["score"] is not None}
     days = sorted(d for d in history if d <= today.isoformat())
+    extra = track.load({}) if extra is None else extra
+    track.note_day(extra, today, instruments, settings, days)
     out = {
         "sample": sample, "generated": generated, "version": 1, "settings": settings,
         "categories": [{"id": i, "name": n, "about": a} for i, n, a in scoring.CATEGORIES],
@@ -487,6 +500,8 @@ def build(data, listing, settings, today, history, generated, sample=False):
         "us": {"series": us_series(data.get("fred"))},
         "calendar": data.get("calendar") or [],
         "gauges": gauges(data, today),
+        "track": track.record({d: history[d] for d in days}, extra, settings, data["prices"], data.get("funds") or {},
+                              today),
         "history": {"dates": days, "scores": {i["id"]: [history[d].get(i["id"]) for d in days] for i in INSTRUMENTS}},
     }
     return out, history
@@ -518,9 +533,10 @@ def main(root=ROOT, env=os.environ, now=None):
         return 1
     data, listing, files = got
     history = stored(state, "history.json", "scores", _check_history, {})
-    out, history = build(data, listing, settings, today, history, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    extra = track.load(sources.load_json(state / "history.json"))
+    out, history = build(data, listing, settings, today, history, now.strftime("%Y-%m-%dT%H:%M:%SZ"), extra=extra)
     text = to_json(out)
-    files["history.json"] = to_json({"scores": history}) + "\n"
+    files["history.json"] = to_json({"scores": history, **extra}) + "\n"
     sources.write_text(Path(root) / "site" / "data.json", text)
     for filename, content in files.items():
         sources.write_text(state / filename, content)

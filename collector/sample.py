@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import run, sources
+from . import run, sources, track
 from .instruments import BY_ID, COT_CODES, ETFS, INSTRUMENTS
 from .scoring import DEFAULTS
 
@@ -174,8 +174,10 @@ def make_data(seed=7):
     options, opt_hist = make_options(rng, prices)
     quotes = {k: {"day": s.index[-1], "price": s.iloc[-1], "chg": 100 * (s.iloc[-1] / s.iloc[-2] - 1)}
               for k, s in prices.items()}
+    funds = {f: pd.Series(walk(rng, 300, 100, 0.012, 0.0003), index=pd.bdate_range(end=pd.Timestamp(TODAY), periods=300))
+             for f in sorted(set(track.FUNDS.values()))}
     return {
-        "prices": prices, "quotes": quotes, "cot": make_cot(rng), "oecd": make_oecd(rng), "fred": make_fred(rng),
+        "funds": funds, "prices": prices, "quotes": quotes, "cot": make_cot(rng), "oecd": make_oecd(rng), "fred": make_fred(rng),
         "options": options, "opt_hist": opt_hist, "calendar": make_calendar(),
         "gpr": [[(TODAY - timedelta(days=d)).isoformat(), round(v, 2)]
                 for d, v in zip(range(738, 8, -1), walk(rng, 730, 131, 0.02))],
@@ -198,7 +200,11 @@ def build_sample():
                 break
             v = max(-10.0, min(10.0, v + rng.gauss(0, 0.5)))
             history[day][inst["id"]] = round(v, 1)
-    out, _ = run.build(data, make_listing(data), settings, TODAY, history, f"{TODAY}T17:17:00Z", sample=True)
+    # made-up rules change 40 days back, so the page shows both a judged set and a newer one
+    extra = track.load({"rules": {d: ["earlier" if d < days[-40] else track.fingerprint(settings), 2, -2, 0.6]
+                                  for d in days}})
+    out, _ = run.build(data, make_listing(data), settings, TODAY, history, f"{TODAY}T17:17:00Z", sample=True,
+                       extra=extra)
     return out
 
 

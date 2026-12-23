@@ -6,6 +6,7 @@ import pandas as pd
 
 from .instruments import BY_ID, INSTRUMENTS, MAJORS
 
+RULES = 1  # raise when a change in this file changes scores: the track record counts before and after apart
 CATEGORIES = [
     ("technical", "Technical", "Price trend and momentum on completed daily bars."),
     ("positioning", "Positioning", "What large speculators hold in futures (CFTC, weekly)."),
